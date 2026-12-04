@@ -57,7 +57,10 @@ service cloud.firestore {
 
     // Contador de acessos: o app só soma; só a admin lê.
     match /metricas/acessos {
-      allow create, update: if request.resource.data.keys().hasOnly(['total', 'dias']);
+      allow create: if request.resource.data.keys().hasOnly(['total', 'dias'])
+        && request.resource.data.total == 1;
+      allow update: if request.resource.data.keys().hasOnly(['total', 'dias'])
+        && request.resource.data.total == resource.data.total + 1;
       allow read: if admin();
     }
 
