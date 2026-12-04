@@ -14,6 +14,10 @@ export default function Root({ children }: { children: React.ReactNode }) {
 
         {/* Prévia do link (LinkedIn, WhatsApp, Google) */}
         <meta name="description" content={SITE.description} />
+        <meta name="author" content={SITE.author} />
+        <meta property="article:author" content={SITE.author} />
+        <meta name="publish_date" property="og:publish_date" content={SITE.publishedAt} />
+        <meta property="article:published_time" content={SITE.publishedAt} />
         <meta name="theme-color" content="#7AE04A" />
         <link rel="canonical" href={SITE.url} />
         <meta property="og:type" content="website" />
@@ -52,6 +56,8 @@ const SITE = {
   description:
     'Vagas de tecnologia do GitHub, Remotive, RemoteOK e Arbeitnow em um só app, com busca, filtros (remoto, CLT, PJ, freelance) e vagas publicadas pela comunidade.',
   image: 'https://techconnect-br.vercel.app/og-image.png',
+  author: 'Karen Brasil',
+  publishedAt: '2026-09-19T00:00:00-03:00',
 };
 
 const responsiveBackground = `
