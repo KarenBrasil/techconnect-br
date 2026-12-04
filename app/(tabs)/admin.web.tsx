@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, Cell,
   PieChart, Pie
 } from "recharts";
-import { collection, query, limit, orderBy, onSnapshot } from 'firebase/firestore';
+import { collection, query, limit, orderBy, onSnapshot, doc, deleteDoc } from 'firebase/firestore';
 import { db } from '../../src/services/firebaseConfig';
 import { ActivityIndicator } from 'react-native';
 
@@ -268,8 +268,10 @@ function NpsRing({ value }: { value: number }) {
 
 /* ── Main component ───────────────────────────────────────── */
 export default function AdminScreenWeb() {
-  const [tab, setTab] = useState("feedback");
+  const [tab, setTab] = useState("resumo");
   const [usuarios, setUsuarios] = useState<any[]>([]);
+  const [vagas, setVagas] = useState<any[]>([]);
+  const [acessos, setAcessos] = useState<{ total: number; dias: Record<string, number> }>({ total: 0, dias: {} });
   const [avaliacoes, setAvaliacoes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -306,9 +308,26 @@ export default function AdminScreenWeb() {
       checkLoading();
     });
 
+    const unsubVagas = onSnapshot(
+      query(collection(db, 'vagas'), orderBy('criadoEm', 'desc')),
+      (snap) => setVagas(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      (error) => console.error("Erro vagas:", error)
+    );
+
+    const unsubAcessos = onSnapshot(
+      doc(db, 'metricas', 'acessos'),
+      (snap) => {
+        const d: any = snap.data() || {};
+        setAcessos({ total: d.total || 0, dias: d.dias || {} });
+      },
+      (error) => console.error("Erro acessos:", error)
+    );
+
     return () => {
       unsubUsers();
       unsubAv();
+      unsubVagas();
+      unsubAcessos();
     };
   }, []);
 
@@ -359,12 +378,13 @@ export default function AdminScreenWeb() {
     { name: "Qualidade das Vagas",     score: qualityAvg / divisor, color: "#F59E0B" },
     { name: "Fluxo de Candidatura",    score: fluxoAvg / divisor, color: "#EF4444" },
     { name: "Resolução de Problemas",  score: resolucaoAvg / divisor, color: "#EC4899" },
-  ].map(m => ({ ...m, score: m.score === 0 ? 5.0 : m.score })); // Default 5 se não houver dados ainda
+  ];
 
-  const avgScore = (metrics.reduce((a, m) => a + m.score, 0) / metrics.length).toFixed(1);
+  const semAvaliacoes = totalSurveys === 0;
+  const avgScore = semAvaliacoes ? "—" : (metrics.reduce((a, m) => a + m.score, 0) / metrics.length).toFixed(1);
 
   // Calcula NPS Final (-100 a 100)
-  const npsScore = npsTotal > 0 ? Math.round(((promoters - detractors) / npsTotal) * 100) : 50;
+  const npsScore = npsTotal > 0 ? Math.round(((promoters - detractors) / npsTotal) * 100) : 0;
 
   const radarData = metrics.map(m => ({
     subject: m.name.split(" ")[0],
@@ -378,13 +398,41 @@ export default function AdminScreenWeb() {
     color: m.color,
   }));
 
+  // ── Resumo: acessos, cadastros e vagas ──
+  const diaISO = (offset: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - offset);
+    return d.toISOString().slice(0, 10);
+  };
+  const acessosHoje = acessos.dias[diaISO(0)] || 0;
+  const acessos7d = [0, 1, 2, 3, 4, 5, 6].reduce((t, o) => t + (acessos.dias[diaISO(o)] || 0), 0);
+  const acessosGrafico = Array.from({ length: 14 }, (_, i) => {
+    const iso = diaISO(13 - i);
+    return { name: iso.slice(8, 10) + "/" + iso.slice(5, 7), acessos: acessos.dias[iso] || 0 };
+  });
+  const seteDiasAtras = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const recente = (iso?: string) => !!iso && new Date(iso).getTime() >= seteDiasAtras;
+  const cadastros7d = usuarios.filter(u => recente(u.criadoEm)).length;
+  const vagas7d = vagas.filter(v => recente(v.criadoEm)).length;
+  const avaliacoesConcluidas = avaliacoes.filter(a => a.status === 'completed').length;
+
+  const excluirVaga = async (id: string, titulo: string) => {
+    if (!window.confirm(`Excluir a vaga "${titulo}"? Isso não pode ser desfeito.`)) return;
+    try {
+      await deleteDoc(doc(db, 'vagas', id));
+    } catch (e: any) {
+      window.alert('Não foi possível excluir: ' + (e?.message || e));
+    }
+  };
+
   const users = usuarios.map((u, i) => {
     const nomeExibido = u.nome || u.email?.split('@')[0] || "Usuário";
     return {
       initials: nomeExibido.substring(0, 2).toUpperCase(),
       name: nomeExibido,
       email: u.email || "",
-      role: u.role || "user",
+      criadoEm: u.criadoEm ? new Date(u.criadoEm).toLocaleDateString('pt-BR') : "",
+      role: (u.email || "").toLowerCase() === 'ass.karenm@gmail.com' ? "admin" : "user",
       variant: i % 2 === 0 ? "p" : ""
     };
   });
@@ -410,6 +458,12 @@ export default function AdminScreenWeb() {
           </div>
           <div className="adm-tabs">
             <div
+              className={`adm-tab ${tab === "resumo" ? "on" : ""}`}
+              onClick={() => setTab("resumo")}
+            >
+              Resumo
+            </div>
+            <div
               className={`adm-tab ${tab === "feedback" ? "on" : ""}`}
               onClick={() => setTab("feedback")}
             >
@@ -423,6 +477,96 @@ export default function AdminScreenWeb() {
             </div>
           </div>
         </div>
+
+        {/* ── TAB: RESUMO ── */}
+        {tab === "resumo" && (
+          <>
+            <div className="adm-section">
+              <div className="adm-section-title">Acessos</div>
+              <div className="kpi-row">
+                <div className="kpi-card">
+                  <div className="kpi-icon" style={{ background: T.greenBg }}>👀</div>
+                  <div className="kpi-label">Hoje</div>
+                  <div className="kpi-value">{acessosHoje}</div>
+                  <div className="kpi-sub">acessos</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-icon" style={{ background: T.purpleBg }}>📈</div>
+                  <div className="kpi-label">7 dias</div>
+                  <div className="kpi-value" style={{ color: T.purple }}>{acessos7d}</div>
+                  <div className="kpi-sub">acessos</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-icon" style={{ background: "#FEF3C7" }}>🌐</div>
+                  <div className="kpi-label">Total</div>
+                  <div className="kpi-value" style={{ color: "#D97706" }}>{acessos.total}</div>
+                  <div className="kpi-sub">desde o início</div>
+                </div>
+              </div>
+              <div className="card" style={{ padding: "16px 8px 8px" }}>
+                <ResponsiveContainer width="100%" height={160}>
+                  <BarChart data={acessosGrafico}>
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: T.sub }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: T.sub }} axisLine={false} tickLine={false} width={28} />
+                    <Tooltip cursor={{ fill: 'rgba(0,0,0,.04)' }} />
+                    <Bar dataKey="acessos" fill={T.green} radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="adm-section">
+              <div className="adm-section-title">Atividade</div>
+              <div className="kpi-row">
+                <div className="kpi-card" onClick={() => setTab("users")} style={{ cursor: "pointer" }}>
+                  <div className="kpi-icon" style={{ background: T.greenBg }}>👥</div>
+                  <div className="kpi-label">Cadastros</div>
+                  <div className="kpi-value">{usuarios.length}</div>
+                  <div className="kpi-sub">+{cadastros7d} em 7 dias</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-icon" style={{ background: T.purpleBg }}>💼</div>
+                  <div className="kpi-label">Vagas</div>
+                  <div className="kpi-value" style={{ color: T.purple }}>{vagas.length}</div>
+                  <div className="kpi-sub">+{vagas7d} em 7 dias</div>
+                </div>
+                <div className="kpi-card" onClick={() => setTab("feedback")} style={{ cursor: "pointer" }}>
+                  <div className="kpi-icon" style={{ background: "#FEF3C7" }}>📋</div>
+                  <div className="kpi-label">Avaliações</div>
+                  <div className="kpi-value" style={{ color: "#D97706" }}>{avaliacoesConcluidas}</div>
+                  <div className="kpi-sub">{avaliacoes.length} iniciadas</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="adm-section">
+              <div className="adm-section-title">Vagas publicadas</div>
+              <div className="card">
+                {vagas.length === 0 && (
+                  <div style={{ fontSize: 13, color: T.sub, padding: "8px 0" }}>
+                    Nenhuma vaga publicada ainda. Quando alguém publicar, ela aparece aqui.
+                  </div>
+                )}
+                {vagas.map((v) => (
+                  <div key={v.id} className="user-row">
+                    <div style={{ flex: 1, overflow: 'hidden' }}>
+                      <div className="user-name" style={{ maxWidth: "none" }}>{v.titulo}</div>
+                      <div className="user-email" style={{ maxWidth: "none" }}>
+                        {v.empresa || "—"} · {v.autorEmail || "autor não registrado"} · {v.criadoEm ? new Date(v.criadoEm).toLocaleDateString('pt-BR') : ""}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => excluirVaga(v.id, v.titulo)}
+                      style={{ border: "none", background: "#FEE2E2", color: "#B91C1C", borderRadius: 8, padding: "6px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer" }}
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
 
         {/* ── TAB: FEEDBACKS ── */}
         {tab === "feedback" && (
@@ -592,15 +736,15 @@ export default function AdminScreenWeb() {
                   <div className="kpi-icon" style={{ background: T.purpleBg }}>🔒</div>
                   <div className="kpi-label">Admins</div>
                   <div className="kpi-value" style={{ color: T.purple }}>
-                    {users.filter(u => u.role === 'admin').length || 1}
+                    {users.filter(u => u.role === 'admin').length}
                   </div>
                   <div className="kpi-sub">Conta</div>
                 </div>
                 <div className="kpi-card">
                   <div className="kpi-icon" style={{ background: "#FEF3C7" }}>📅</div>
                   <div className="kpi-label">Novos</div>
-                  <div className="kpi-value" style={{ color: "#D97706" }}>{users.length}</div>
-                  <div className="kpi-sub">Esta semana</div>
+                  <div className="kpi-value" style={{ color: "#D97706" }}>{cadastros7d}</div>
+                  <div className="kpi-sub">Últimos 7 dias</div>
                 </div>
               </div>
             </div>
@@ -613,8 +757,8 @@ export default function AdminScreenWeb() {
                   <PieChart>
                     <Pie
                       data={[
-                        { name: "Usuários", value: users.length },
-                        { name: "Admins",   value: 1 },
+                        { name: "Usuários", value: users.filter(u => u.role !== 'admin').length },
+                        { name: "Admins",   value: users.filter(u => u.role === 'admin').length },
                       ]}
                       cx="50%"
                       cy="50%"
@@ -630,8 +774,8 @@ export default function AdminScreenWeb() {
                 </ResponsiveContainer>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {[
-                    { label: "Usuários", count: users.length, color: T.green },
-                    { label: "Admins",   count: 1, color: T.purple },
+                    { label: "Usuários", count: users.filter(u => u.role !== 'admin').length, color: T.green },
+                    { label: "Admins",   count: users.filter(u => u.role === 'admin').length, color: T.purple },
                   ].map(({ label, count, color }) => (
                     <div key={label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <div style={{ width: 10, height: 10, borderRadius: 3, background: color, flexShrink: 0 }}/>
@@ -654,7 +798,7 @@ export default function AdminScreenWeb() {
                     </div>
                     <div style={{ flex: 1, overflow: 'hidden' }}>
                       <div className="user-name">{u.name}</div>
-                      <div className="user-email">{u.email}</div>
+                      <div className="user-email">{u.email}{u.criadoEm ? ` · desde ${u.criadoEm}` : ""}</div>
                     </div>
                     <div className={`user-badge ${u.role === "admin" ? "user-badge-admin" : "user-badge-user"}`}>
                       {u.role === "admin" ? "Admin" : "User"}

@@ -16,6 +16,8 @@ import * as WebBrowser from 'expo-web-browser';
 
 WebBrowser.maybeCompleteAuthSession();
 
+import { registrarAcesso } from '../src/services/metricas';
+
 import { useColorScheme } from 'react-native';
 
 export const unstable_settings = {
@@ -45,6 +47,10 @@ export default function RootLayout() {
   }, [error]);
 
   useEffect(() => {
+    registrarAcesso();
+  }, []);
+
+  useEffect(() => {
     if (loaded) {
       SplashScreen.hideAsync();
       if (Platform.OS === 'web') {
@@ -66,12 +72,16 @@ import { useRouter, useSegments } from 'expo-router';
 import { ThemeProvider as CustomThemeProvider } from '../src/theme/ThemeContext';
 import { LanguageProvider } from '../src/theme/LanguageContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import Head from 'expo-router/head';
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
 
   return (
     <SafeAreaProvider>
+      <Head>
+        <title>TechConnect | Vagas de tecnologia em um só lugar</title>
+      </Head>
       <CustomThemeProvider>
         <LanguageProvider>
           <AuthProvider>

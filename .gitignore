@@ -42,3 +42,8 @@ yarn-error.*
 /android
 
 .vercel
+
+# Arquivos locais
+.omc/
+.env.vercel*
+.env.production.local

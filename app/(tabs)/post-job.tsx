@@ -11,7 +11,8 @@ import {
   Alert,
   TextInput,
 } from 'react-native';
-import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc } from 'firebase/firestore';
+import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc, query, where } from 'firebase/firestore';
+import { isAdminUser } from '../../src/services/admin';
 import { db, auth } from '../../src/services/firebaseConfig';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -50,7 +51,14 @@ export default function PostJob() {
   const carregarMinhasVagas = async () => {
     setLoadingVagas(true);
     try {
-      const snapshot = await getDocs(collection(db, 'vagas'));
+      const usuario = auth.currentUser;
+      if (!usuario) {
+        setMinhasVagas([]);
+        return;
+      }
+      // Admin vê todas as vagas; os demais veem só as que publicaram.
+      const ref = collection(db, 'vagas');
+      const snapshot = await getDocs(isAdminUser(usuario) ? ref : query(ref, where('autorId', '==', usuario.uid)));
       const lista = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as VagaPublicada));
       setMinhasVagas(lista.sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || '')));
     } catch (e) {
@@ -116,6 +124,8 @@ export default function PostJob() {
       } else {
         await addDoc(collection(db, 'vagas'), {
           ...dataToSave,
+          autorId: auth.currentUser?.uid || '',
+          autorEmail: auth.currentUser?.email || '',
           criadoEm: new Date().toISOString(),
         });
         Alert.alert('Sucesso', 'Vaga publicada com sucesso!', [

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "app-vagas",
+    "name": "TechConnect",
     "slug": "app-vagas",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,7 +11,7 @@
     "splash": {
       "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#111111"
     },
     "ios": {
       "supportsTablet": true
@@ -26,6 +26,7 @@
     },
     "web": {
       "bundler": "metro",
+      "favicon": "./assets/images/favicon.png",
       "output": "static"
     },
     "plugins": [

@@ -23,7 +23,7 @@ import {
   signOut,
   sendEmailVerification,
 } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../src/services/firebaseConfig';
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS } from '../components/ui';
@@ -67,13 +67,18 @@ export default function Login() {
       const provider = new GoogleAuthProvider();
       
       const userCred = await signInWithPopup(auth, provider);
+      const userRef = doc(db, 'users', userCred.user.uid);
+      const jaExiste = (await getDoc(userRef)).exists();
       await setDoc(
-        doc(db, 'users', userCred.user.uid),
+        userRef,
         {
           nome: userCred.user.displayName || 'Usuário Google',
           email: userCred.user.email,
           uid: userCred.user.uid,
-          criadoEm: new Date().toISOString(),
+          provedor: 'google',
+          ultimoAcesso: new Date().toISOString(),
+          // Data de cadastro só é gravada na primeira vez
+          ...(jaExiste ? {} : { criadoEm: new Date().toISOString() }),
         },
         { merge: true }
       );
@@ -199,7 +204,7 @@ export default function Login() {
             </View>
 
             {/* Form */}
-            <View style={styles.formContainer}>
+            <View>
               <TextInput
                 style={[styles.input, { backgroundColor: isDark ? colors.background : '#F5F5F5', color: colors.textMain }]}
                 placeholder="E-mail"

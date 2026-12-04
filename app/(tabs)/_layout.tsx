@@ -1,3 +1,4 @@
+import { isAdminUser } from '../../src/services/admin';
 import { useState, useEffect } from 'react';
 import { Tabs } from 'expo-router';
 import { FontAwesome } from '@expo/vector-icons';
@@ -12,8 +13,7 @@ export default function TabLayout() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      const adminEmail = process.env.EXPO_PUBLIC_ADMIN_EMAIL || 'ass.karenm@gmail.com';
-      setIsAdmin(user?.email === adminEmail);
+      setIsAdmin(isAdminUser(user));
     });
     return unsubscribe;
   }, []);

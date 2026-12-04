@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TextInput, StyleSheet, ViewStyle, TextInputProps } from 'react-native';
+import { View, Text, TextInput, StyleSheet, ViewStyle, TextInputProps , StyleProp } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useTheme } from '../../src/theme/ThemeContext';
 
@@ -45,7 +45,7 @@ export const Card = ({
   style,
 }: {
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }) => {
   const { colors } = useTheme();
   return (
@@ -70,7 +70,7 @@ export const TextInputField = ({
   icon?: string;
   secureTextEntry?: boolean;
   label?: string;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 } & TextInputProps) => {
   const { colors, isDark } = useTheme();
   return (
