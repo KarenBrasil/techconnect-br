@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, ScrollView } from 'react-native';
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { collection, query, orderBy, limit, onSnapshot, doc, deleteDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../../src/services/firebaseConfig';
@@ -218,8 +218,9 @@ export default function AdminWeb() {
     );
   };
 
+  // A rolagem fica numa ScrollView: a área das abas não rola sozinha no navegador
   return (
-    <>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
       <style>{css}</style>
       <div className="adm">
         <h1>Painel admin</h1>
@@ -392,6 +393,6 @@ export default function AdminWeb() {
           </>
         )}
       </div>
-    </>
+    </ScrollView>
   );
 }

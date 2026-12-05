@@ -10,10 +10,13 @@ export interface VagaExterna {
   link: string;
   fonte: string;
   descricao: string;
+  topicos?: Topico[];    // Seções da vaga (requisitos, responsabilidades…) tiradas das listas do anúncio
   tempoPostagem: string; // Ficará como "há X horas"
   tags: string[];        // Em português: modalidade (Remoto/Híbrido/Presencial), contrato (CLT/PJ/Tempo integral...) e nível
   dataOriginal: Date;
 }
+
+export interface Topico { titulo: string; itens: string[] }
 
 // Lista de termos que NÃO são cidades mas aparecem no campo "location" das APIs
 const NAO_SAO_CIDADES = new Set([
@@ -124,28 +127,75 @@ function formatarTitulo(titulo: string): string {
   return limpo || (titulo || '').trim();
 }
 
-function resumirDescricaoHTML(html: string): string {
-  if (!html) return '';
-  // Algumas fontes mandam o HTML "escapado" (&lt;p&gt;): primeiro desfazemos isso, depois tiramos as tags
-  const text = html
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
+function decodificar(html: string): string {
+  return (html || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+function textoLimpo(html: string): string {
+  return html
     .replace(/<[^>]*>?/gm, ' ')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
-    .replace(/&#39;|&rsquo;/g, "'")
+    .replace(/&#39;|&rsquo;|&#x27;/g, "'")
     .replace(/&quot;/g, '"')
+    .replace(/&[a-z#0-9]+;/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return text.length > 600 ? text.substring(0, 600).trim() + '…' : text;
+}
+
+// Resumo curto: o texto que vem antes da primeira lista do anúncio (a apresentação da vaga)
+function resumirDescricaoHTML(html: string): string {
+  if (!html) return '';
+  const h = decodificar(html);
+  const antesDaLista = h.split(/<ul|<ol/i)[0];
+  let text = textoLimpo(antesDaLista.length > 80 ? antesDaLista : h);
+  if (text.length > 420) {
+    const corte = text.slice(0, 420);
+    const fimFrase = Math.max(corte.lastIndexOf('. '), corte.lastIndexOf('! '));
+    text = fimFrase > 200 ? corte.slice(0, fimFrase + 1) : corte.trim() + '…';
+  }
+  return text;
+}
+
+// Classifica o título de uma seção do anúncio (em inglês, alemão, espanhol ou português)
+const SECOES: { titulo: string; re: RegExp }[] = [
+  { titulo: 'Diferenciais', re: /nice to have|bonus|plus|preferred|ideally|would be great|wünschenswert|von vorteil|diferencia|desejáve/i },
+  { titulo: 'Requisitos e qualificações', re: /require|qualif|must|you (have|bring)|what you.?ll (need|bring)|about you|your profile|skills|experience|who you are|looking for|anforderung|profil|mitbringst|requisit|qualifica|perfil|buscamos/i },
+  { titulo: 'Responsabilidades', re: /responsib|what you.?ll do|you will|your role|the role|tasks|day.to.day|duties|aufgaben|deine rolle|responsabilidad|atividades|atribuições|o que você (vai|irá) fazer/i },
+];
+
+function extrairTopicos(html: string): Topico[] {
+  if (!html) return [];
+  const h = decodificar(html);
+  const mapa: Record<string, string[]> = {};
+  // Cada lista é associada ao último título/negrito/linha com ":" que aparece antes dela
+  const re = /<(ul|ol)[^>]*>([\s\S]*?)<\/\1>/gi;
+  let m: RegExpExecArray | null;
+  let ultimoFim = 0;
+  while ((m = re.exec(h))) {
+    const antes = h.slice(Math.max(ultimoFim, m.index - 400), m.index);
+    ultimoFim = m.index + m[0].length;
+    const blocos = antes.split(/<\/?(?:h\d|strong|b|p|div|br)[^>]*>/i).map(textoLimpo).filter(Boolean);
+    const cabecalho = blocos[blocos.length - 1] || '';
+    const secao = SECOES.find((sc) => sc.re.test(cabecalho));
+    if (!secao) continue;
+    const itens = (m[2].match(/<li[^>]*>([\s\S]*?)<\/li>/gi) || [])
+      .map(textoLimpo)
+      .filter((t) => t.length > 3)
+      .map((t) => (t.length > 180 ? t.slice(0, 177).trim() + '…' : t));
+    if (!itens.length) continue;
+    mapa[secao.titulo] = [...(mapa[secao.titulo] || []), ...itens].slice(0, 6);
+  }
+  return ['Responsabilidades', 'Requisitos e qualificações', 'Diferenciais']
+    .filter((t) => mapa[t]?.length)
+    .map((t) => ({ titulo: t, itens: mapa[t] }));
 }
 // ==========================================
 
 // ──────────────────────────────────────────────────────────────────────────
 // CACHE (AGORA COM ASYNCSTORAGE)
 // ──────────────────────────────────────────────────────────────────────────
-const CACHE_KEY = 'wc_vagas_externas_v4';
+const CACHE_KEY = 'wc_vagas_externas_v5';
 const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
 
 interface CacheEntry {
@@ -233,6 +283,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
           link: item.html_url,
           fonte: 'GitHub BR',
           descricao: resumirDescricaoHTML(item.body || ''),
+          topicos: extrairTopicos(item.body || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
           tags,
           dataOriginal,
@@ -262,6 +313,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
           link: item.url,
           fonte: 'Remotive',
           descricao: resumirDescricaoHTML(item.description || ''),
+          topicos: extrairTopicos(item.description || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
           tags: tags.slice(0, 4),
           dataOriginal
@@ -291,6 +343,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
           link: item.url,
           fonte: 'RemoteOK',
           descricao: resumirDescricaoHTML(item.description || ''),
+          topicos: extrairTopicos(item.description || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
           tags: tags.slice(0, 4),
           dataOriginal
@@ -319,6 +372,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
           link: item.url,
           fonte: 'Arbeitnow',
           descricao: resumirDescricaoHTML(item.description || ''),
+          topicos: extrairTopicos(item.description || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
           tags,
           dataOriginal

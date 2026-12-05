@@ -114,26 +114,17 @@ export default function Login() {
 
       const adminEmail = process.env.EXPO_PUBLIC_ADMIN_EMAIL || 'ass.karenm@gmail.com';
       if (!userCredential.user.emailVerified && normalizedEmail !== adminEmail) {
+        // Reenvia o link automaticamente (no computador não há caixa com botão "Reenviar")
+        let reenviado = false;
+        try {
+          await sendEmailVerification(userCredential.user);
+          reenviado = true;
+        } catch {}
         await signOut(auth);
-        const msg = 'Você precisa confirmar o seu e-mail antes de acessar.';
-        setErrorMessage(msg);
-        Alert.alert(
-          'E-mail não verificado',
-          msg,
-          [
-            { text: 'Cancelar', style: 'cancel' },
-            {
-              text: 'Reenviar',
-              onPress: async () => {
-                try {
-                  await sendEmailVerification(userCredential.user);
-                  Alert.alert('Sucesso', 'E-mail reenviado! Verifique sua caixa de entrada.');
-                } catch (e) {
-                  Alert.alert('Erro', 'Não foi possível reenviar o e-mail.');
-                }
-              },
-            },
-          ]
+        setErrorMessage(
+          reenviado
+            ? 'Confirme seu e-mail antes de entrar. Acabamos de reenviar o link de confirmação: veja sua caixa de entrada e o spam.'
+            : 'Confirme seu e-mail antes de entrar. Use o link que enviamos quando você criou a conta (veja também o spam).'
         );
         return;
       }

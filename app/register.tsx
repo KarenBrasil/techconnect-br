@@ -9,10 +9,11 @@ import {
   ActivityIndicator,
   ScrollView,
   StatusBar,
-  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendEmailVerification, signOut } from 'firebase/auth';
+import { validarEmailReal } from '../src/services/validarEmail';
+import { CustomAlert } from '../components/CustomAlert';
 import { doc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../src/services/firebaseConfig';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -32,54 +33,39 @@ export default function Register() {
   const { colors, isDark } = useTheme();
   const isDesktop = useIsDesktop();
 
+  const [erro, setErro] = useState('');
+  const [sucesso, setSucesso] = useState(false);
+
   const handleRegister = async () => {
     const normalizedEmail = email.trim().toLowerCase();
+    setErro('');
 
-    if (!nome.trim() || !normalizedEmail || !password.trim()) {
-      Alert.alert('Erro', 'Por favor, preencha todos os campos.');
-      return;
-    }
-
-    if (password.length < 6) {
-      Alert.alert('Erro', 'A senha deve ter pelo menos 6 caracteres.');
-      return;
-    }
+    if (!nome.trim() || !normalizedEmail || !password.trim()) return setErro('Preencha nome, e-mail e senha.');
+    if (password.length < 6) return setErro('A senha deve ter pelo menos 6 caracteres.');
 
     try {
       setLoading(true);
+      // Bloqueia e-mails inventados, temporários ou com domínio inexistente
+      const problema = await validarEmailReal(normalizedEmail);
+      if (problema) return setErro(problema);
+
       const userCredential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
       const user = userCredential.user;
-
       await setDoc(doc(db, 'users', user.uid), {
         nome: nome.trim(),
         email: normalizedEmail,
         uid: user.uid,
         criadoEm: new Date().toISOString(),
       });
-
       await sendEmailVerification(user);
-
-      Alert.alert(
-        'Conta criada com sucesso!',
-        'Um e-mail de confirmação foi enviado. Verifique sua caixa de entrada.',
-        [
-          {
-            text: 'OK',
-            onPress: () => router.replace('/login'),
-          },
-        ]
-      );
+      // Só entra depois de confirmar o e-mail pelo link enviado
+      await signOut(auth);
+      setSucesso(true);
     } catch (error: any) {
-      let customError = error.message || 'Ocorreu um erro ao criar a conta.';
-      if (error.code === 'auth/email-already-in-use') {
-        customError = 'Este e-mail já está em uso.';
-      } else if (error.code === 'auth/invalid-email') {
-        customError = 'E-mail inválido.';
-      } else if (error.code === 'auth/weak-password') {
-        customError = 'A senha é muito fraca.';
-      }
-
-      Alert.alert('Erro', customError);
+      if (error.code === 'auth/email-already-in-use') setErro('Este e-mail já tem uma conta. Use "Entre aqui" abaixo.');
+      else if (error.code === 'auth/invalid-email') setErro('Digite um e-mail válido, como nome@gmail.com.');
+      else if (error.code === 'auth/weak-password') setErro('A senha é muito fraca. Use pelo menos 6 caracteres.');
+      else setErro('Não foi possível criar a conta agora. Tente de novo em instantes.');
     } finally {
       setLoading(false);
     }
@@ -149,6 +135,8 @@ export default function Register() {
               </View>
             </View>
 
+            {!!erro && <Text style={[styles.erro, { color: colors.danger }]}>{erro}</Text>}
+
             {/* Register Button */}
             <PrimaryButton
               label={loading ? '' : 'Criar conta'}
@@ -167,12 +155,21 @@ export default function Register() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <CustomAlert
+        visible={sucesso}
+        type="success"
+        title="Confirme seu e-mail"
+        message={`Enviamos um link de confirmação para ${email.trim().toLowerCase()}. Abra o e-mail (veja também a caixa de spam) e clique no link. Depois é só entrar.`}
+        confirmText="Ir para o login"
+        onClose={() => { setSucesso(false); router.replace('/login'); }}
+      />
     </View>
     </AuthShell>
   );
 }
 
 const styles = StyleSheet.create({
+  erro: { fontSize: 14, lineHeight: 20, fontFamily: 'DMSans_500Medium', marginBottom: 12 },
   container: {
     flex: 1,
     backgroundColor: COLORS.surface,

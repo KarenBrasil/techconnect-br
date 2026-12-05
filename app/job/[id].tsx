@@ -5,8 +5,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { doc, getDoc } from 'firebase/firestore';
 import { db, auth } from '../../src/services/firebaseConfig';
-import { buscarVagasComCache } from '../../src/services/vagasExternas';
-import { VagaInterna, vagaAberta, linkDeContato, tipoDeContato } from '../../src/services/vagasInternas';
+import { buscarVagasComCache, Topico } from '../../src/services/vagasExternas';
+import { traduzirParaPortugues } from '../../src/services/traducao';
+import { VagaInterna, vagaAberta, linkDeContato } from '../../src/services/vagasInternas';
 import { salvarFavorito, removerFavorito, buscarFavoritos } from '../../src/services/favoritos';
 import { PrimaryButton } from '../../components/ui';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -25,6 +26,7 @@ type Detalhe = {
   requisitos: string[];
   linguagens: string[];
   beneficios: string[];
+  topicos: Topico[];
   tags: string[];
   aberta: boolean;
   exclusiva: boolean;
@@ -44,6 +46,7 @@ export default function JobDetails() {
   const [loading, setLoading] = useState(true);
   const [favoritoId, setFavoritoId] = useState<string | null>(null);
   const [salvandoFav, setSalvandoFav] = useState(false);
+  const [traduzindo, setTraduzindo] = useState(false);
   const userId = auth.currentUser?.uid;
 
   useEffect(() => {
@@ -53,6 +56,27 @@ export default function JobDetails() {
   useEffect(() => {
     if (vaga && userId) verificarFavorito();
   }, [vaga, userId]);
+
+  // Vagas do mundo: traduz a descrição e os tópicos para português ao abrir
+  useEffect(() => {
+    if (!vaga || vaga.exclusiva) return;
+    const textos = [vaga.descricao, ...vaga.topicos.flatMap((t) => t.itens)].filter((t) => t !== undefined);
+    if (!textos.some(Boolean)) return;
+    let ativo = true;
+    setTraduzindo(true);
+    traduzirParaPortugues(vaga.id, textos.map((t) => t || ''))
+      .then((trad) => {
+        if (!ativo || trad === textos) return;
+        let i = 1;
+        setVaga((v) => v && {
+          ...v,
+          descricao: trad[0] || v.descricao,
+          topicos: v.topicos.map((t) => ({ ...t, itens: t.itens.map((orig) => trad[i++] || orig) })),
+        });
+      })
+      .finally(() => ativo && setTraduzindo(false));
+    return () => { ativo = false; };
+  }, [vaga?.id]);
 
   const verificarFavorito = async () => {
     if (!userId) return;
@@ -74,10 +98,9 @@ export default function JobDetails() {
             descricao: v.descricao,
             info: [
               { icone: 'location-outline', rotulo: 'Local', valor: v.local },
-              { icone: 'flag-outline', rotulo: 'País ou região', valor: v.pais },
               { icone: 'time-outline', rotulo: 'Publicada', valor: v.tempoPostagem },
-              { icone: 'globe-outline', rotulo: 'Fonte', valor: v.fonte },
             ],
+            topicos: v.topicos || [],
             requisitos: [],
             linguagens: [],
             beneficios: [],
@@ -110,6 +133,7 @@ export default function JobDetails() {
             requisitos: d.requisitos || [],
             linguagens: d.linguagens || [],
             beneficios: d.beneficios || [],
+            topicos: [],
             tags: [],
             aberta: vagaAberta(d),
             exclusiva: true,
@@ -162,10 +186,7 @@ export default function JobDetails() {
   }
 
   const contato = vaga.contato ? linkDeContato(vaga.contato) : null;
-  const tipo = vaga.contato ? tipoDeContato(vaga.contato) : null;
-  const acao = vaga.exclusiva
-    ? contato && { texto: tipo === 'email' ? 'Enviar e-mail' : tipo === 'whatsapp' ? 'Conversar no WhatsApp' : 'Abrir link de inscrição', url: contato }
-    : vaga.link && { texto: `Ver vaga completa no ${vaga.fonte}`, url: vaga.link };
+  const urlCandidatura = vaga.exclusiva ? contato : vaga.link;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -191,7 +212,7 @@ export default function JobDetails() {
         )}
 
         <Text style={[styles.kicker, { color: vaga.exclusiva ? colors.brandText : colors.textSecondary }]}>
-          {vaga.exclusiva ? `Vaga exclusiva${vaga.anunciante ? ` · ${vaga.anunciante}` : ''}` : `Vaga do mundo · via ${vaga.fonte}`}
+          {vaga.exclusiva ? `Vaga exclusiva${vaga.anunciante ? ` · ${vaga.anunciante}` : ''}` : 'Vaga do mundo'}
         </Text>
         <Text style={[styles.h1, { color: colors.textPrimary }]}>{vaga.titulo}</Text>
         <Text style={[styles.company, { color: colors.textSecondary }]}>{vaga.empresa || 'Empresa confidencial'}</Text>
@@ -216,31 +237,26 @@ export default function JobDetails() {
           ))}
         </View>
 
-        <Bloco titulo="Descrição">
-          <Text style={[styles.body, { color: colors.textPrimary }]}>{vaga.descricao || 'A descrição completa está no anúncio original.'}</Text>
-          {!vaga.exclusiva && (
-            <Text style={[styles.note, { color: colors.textSecondary }]}>
-              Trecho do anúncio original, no idioma em que foi publicado. A descrição completa e a candidatura ficam no site da fonte.
-            </Text>
-          )}
-        </Bloco>
+        {!!vaga.descricao && (
+          <Bloco titulo="Sobre a vaga">
+            <Text style={[styles.body, { color: colors.textPrimary }]}>{vaga.descricao}</Text>
+          </Bloco>
+        )}
 
+        {vaga.topicos.map((t) => <Lista key={t.titulo} titulo={t.titulo} itens={t.itens} />)}
         {vaga.requisitos.length > 0 && <Lista titulo="Requisitos" itens={vaga.requisitos} />}
         {vaga.linguagens.length > 0 && <Lista titulo="Tecnologias" itens={vaga.linguagens} />}
         {vaga.beneficios.length > 0 && <Lista titulo="Benefícios" itens={vaga.beneficios} />}
 
-        <Bloco titulo="Como se candidatar">
-          <Text style={[styles.body, { color: colors.textSecondary }]}>
-            {vaga.exclusiva
-              ? vaga.contato
-                ? `Fale direto com quem publicou: ${vaga.contato}`
-                : 'Quem publicou não informou um contato.'
-              : `O TechConnect não recebe candidaturas. O botão abaixo leva você ao anúncio original no ${vaga.fonte}, onde a inscrição é feita.`}
-          </Text>
-        </Bloco>
+        {traduzindo && (
+          <View style={styles.traduzindo}>
+            <ActivityIndicator size="small" color={colors.textTertiary} />
+            <Text style={[styles.note, { color: colors.textTertiary, marginTop: 0 }]}>Traduzindo para português…</Text>
+          </View>
+        )}
 
-        {acao && vaga.aberta && (
-          <PrimaryButton label={acao.texto} icon="open-in-new" onPress={() => Linking.openURL(acao.url)} style={{ marginTop: 8 }} />
+        {!!urlCandidatura && vaga.aberta && (
+          <PrimaryButton label="Candidatar agora" icon="open-in-new" onPress={() => Linking.openURL(urlCandidatura)} style={{ marginTop: 32 }} />
         )}
       </ScrollView>
     </View>
@@ -272,6 +288,7 @@ function Lista({ titulo, itens }: { titulo: string; itens: string[] }) {
 }
 
 const styles = StyleSheet.create({
+  traduzindo: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 20 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
   topBar: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 8, paddingHorizontal: 12 },
   topInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' },

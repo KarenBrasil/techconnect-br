@@ -133,10 +133,14 @@ function ProtectedLayout() {
     const inAuthGroup = segments[0] === 'login' || segments[0] === 'register' || segments[0] === 'forgot-password';
     const isProtected = segments[0] === '(tabs)' || segments[0] === 'job';
     
-    if (!user && isProtected) {
+    // Só conta como logado quem já confirmou o e-mail (a conta admin é exceção, como no login)
+    const adminEmail = process.env.EXPO_PUBLIC_ADMIN_EMAIL || 'ass.karenm@gmail.com';
+    const logado = !!user && (user.emailVerified || user.email === adminEmail);
+
+    if (!logado && isProtected) {
       // Se não estiver logado e tentar acessar área restrita, manda pro login
       router.replace('/login');
-    } else if (user && inAuthGroup) {
+    } else if (logado && inAuthGroup) {
       // Se estiver logado e tentar acessar login/register, manda pras abas
       router.replace('/(tabs)');
     }
