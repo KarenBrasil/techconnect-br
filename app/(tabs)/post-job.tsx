@@ -1,479 +1,464 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, ReactNode } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
+  Pressable,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
-  Alert,
   TextInput,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc, query, where } from 'firebase/firestore';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { useRouter } from 'expo-router';
 import { isAdminUser } from '../../src/services/admin';
 import { db, auth } from '../../src/services/firebaseConfig';
-import { useRouter } from 'expo-router';
-import { MaterialIcons } from '@expo/vector-icons';
-import { PrimaryButton, TextInputField, Card, COLORS } from '../../components/ui';
-import { IlluPostJob } from '../../assets/illustrations';
-import { BrandLogo } from '../../components/BrandLogo';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { OPCOES, VagaInterna, StatusVaga, resumoVaga, vagaAberta, linkDeContato } from '../../src/services/vagasInternas';
+import { PrimaryButton, TextInputField, FilterChip } from '../../components/ui';
+import { AppHeader } from '../../components/AppHeader';
+import { CustomAlert } from '../../components/CustomAlert';
+import { useTheme } from '../../src/theme/ThemeContext';
 
-interface VagaPublicada {
-  id: string;
-  titulo: string;
-  empresa: string;
-  contrato: string;
-  tipo: string;
-  criadoEm: string;
-}
+const FORM_VAZIO = {
+  titulo: '',
+  empresa: '',
+  anunciante: OPCOES.anunciante[0],
+  area: '',
+  nivel: '',
+  contrato: '',
+  modalidade: '',
+  cidade: '',
+  pais: 'Brasil',
+  salario: '',
+  descricao: '',
+  requisitos: '',
+  linguagens: '',
+  beneficios: '',
+  contato: '',
+  status: 'aberta' as StatusVaga,
+};
+type Form = typeof FORM_VAZIO;
+
+const lista = (texto: string) => texto.split(',').map((t) => t.trim()).filter(Boolean);
 
 export default function PostJob() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const [abaAtiva, setAbaAtiva] = useState<'nova' | 'gerenciar'>('nova');
-  const [titulo, setTitulo] = useState('');
-  const [empresa, setEmpresa] = useState('');
-  const [contrato, setContrato] = useState('');
-  const [salario, setSalario] = useState('');
-  const [descricao, setDescricao] = useState('');
-  const [contato, setContato] = useState('');
-  const [requisitos, setRequisitos] = useState('');
-  const [linguagens, setLinguagens] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [minhasVagas, setMinhasVagas] = useState<VagaPublicada[]>([]);
-  const [loadingVagas, setLoadingVagas] = useState(false);
-  const [deletandoId, setDeletandoId] = useState<string | null>(null);
+  const { colors } = useTheme();
+  const [usuario, setUsuario] = useState<User | null>(auth.currentUser);
+  const [aba, setAba] = useState<'nova' | 'minhas'>('nova');
+  const [form, setForm] = useState<Form>(FORM_VAZIO);
   const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [erros, setErros] = useState<Partial<Record<keyof Form, string>>>({});
+  const [minhas, setMinhas] = useState<VagaInterna[]>([]);
+  const [carregandoMinhas, setCarregandoMinhas] = useState(false);
+  const [alterandoId, setAlterandoId] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<{ titulo: string; mensagem: string; tipo: 'success' | 'error' } | null>(null);
+  const [excluir, setExcluir] = useState<VagaInterna | null>(null);
 
-  const carregarMinhasVagas = async () => {
-    setLoadingVagas(true);
+  useEffect(() => onAuthStateChanged(auth, setUsuario), []);
+
+  const carregarMinhas = async () => {
+    if (!usuario) return setMinhas([]);
+    setCarregandoMinhas(true);
     try {
-      const usuario = auth.currentUser;
-      if (!usuario) {
-        setMinhasVagas([]);
-        return;
-      }
-      // Admin vê todas as vagas; os demais veem só as que publicaram.
+      // A admin vê todas as vagas; as demais pessoas, só as que publicaram.
       const ref = collection(db, 'vagas');
-      const snapshot = await getDocs(isAdminUser(usuario) ? ref : query(ref, where('autorId', '==', usuario.uid)));
-      const lista = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as VagaPublicada));
-      setMinhasVagas(lista.sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || '')));
+      const snap = await getDocs(isAdminUser(usuario) ? ref : query(ref, where('autorId', '==', usuario.uid)));
+      const vagas = snap.docs.map((d) => ({ id: d.id, ...d.data() } as VagaInterna));
+      setMinhas(vagas.sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || '')));
     } catch (e) {
       console.log('Erro ao carregar vagas:', e);
     } finally {
-      setLoadingVagas(false);
+      setCarregandoMinhas(false);
     }
   };
 
   useEffect(() => {
-    if (abaAtiva === 'gerenciar') carregarMinhasVagas();
-  }, [abaAtiva]);
+    carregarMinhas();
+  }, [usuario]);
 
-  const resetForm = () => {
-    setTitulo('');
-    setEmpresa('');
-    setContrato('');
-    setSalario('');
-    setDescricao('');
-    setContato('');
-    setRequisitos('');
-    setLinguagens('');
+  const set = <K extends keyof Form>(campo: K, valor: Form[K]) => {
+    setForm((f) => ({ ...f, [campo]: valor }));
+    if (erros[campo]) setErros((e) => ({ ...e, [campo]: undefined }));
+  };
+
+  const limpar = () => {
+    setForm(FORM_VAZIO);
     setEditandoId(null);
+    setErros({});
   };
 
-  const handleEditVaga = (vaga: any) => {
-    setTitulo(vaga.titulo);
-    setEmpresa(vaga.empresa === 'Não informado' ? '' : vaga.empresa);
-    setContrato(vaga.contrato === 'Não informado' ? '' : vaga.contrato);
-    setSalario(vaga.salario === 'A combinar' ? '' : vaga.salario);
-    setDescricao(vaga.descricao);
-    setContato(vaga.contato);
-    setRequisitos((vaga.requisitos || []).join(', '));
-    setLinguagens((vaga.linguagens || []).join(', '));
-    setEditandoId(vaga.id);
-    setAbaAtiva('nova');
+  const editar = (v: VagaInterna) => {
+    setForm({
+      titulo: v.titulo || '',
+      empresa: v.empresa === 'Não informado' ? '' : v.empresa || '',
+      anunciante: v.anunciante || OPCOES.anunciante[0],
+      area: v.area || '',
+      nivel: v.nivel || '',
+      contrato: v.contrato === 'Não informado' ? '' : v.contrato || '',
+      modalidade: v.modalidade || '',
+      cidade: v.cidade || '',
+      pais: v.pais || 'Brasil',
+      salario: v.salario === 'A combinar' ? '' : v.salario || '',
+      descricao: v.descricao || '',
+      requisitos: (v.requisitos || []).join(', '),
+      linguagens: (v.linguagens || []).join(', '),
+      beneficios: (v.beneficios || []).join(', '),
+      contato: v.contato || '',
+      status: v.status || 'aberta',
+    });
+    setEditandoId(v.id);
+    setErros({});
+    setAba('nova');
   };
 
-  const handlePublicar = async () => {
-    if (!titulo || !descricao) {
-      Alert.alert('Atenção', 'Preencha o título e a descrição da vaga.');
+  const validar = () => {
+    const e: typeof erros = {};
+    if (!form.titulo.trim()) e.titulo = 'Informe o cargo.';
+    if (!form.empresa.trim()) e.empresa = 'Informe a empresa (ou "Confidencial").';
+    if (!form.contrato) e.contrato = 'Escolha o tipo de contrato.';
+    if (!form.modalidade) e.modalidade = 'Escolha a modalidade.';
+    if (form.modalidade && form.modalidade !== 'Remoto' && !form.cidade.trim()) e.cidade = 'Informe a cidade.';
+    if (form.descricao.trim().length < 30) e.descricao = 'Descreva a vaga com pelo menos 30 caracteres.';
+    if (!linkDeContato(form.contato)) e.contato = 'Use um e-mail, um WhatsApp com DDD ou um link (https://...).';
+    setErros(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const publicar = async () => {
+    if (!usuario) return;
+    if (!validar()) {
+      setAviso({ titulo: 'Faltam algumas informações', mensagem: 'Confira os campos marcados em vermelho.', tipo: 'error' });
       return;
     }
-    setLoading(true);
+    setSalvando(true);
     try {
-      const dataToSave = {
-        titulo,
-        empresa: empresa || 'Não informado',
-        contrato: contrato || 'Não informado',
-        salario: salario || 'A combinar',
-        descricao,
-        contato: contato || '',
-        requisitos: requisitos ? requisitos.split(',').map(r => r.trim()).filter(Boolean) : [],
-        linguagens: linguagens ? linguagens.split(',').map(l => l.trim()).filter(Boolean) : [],
+      const dados = {
+        titulo: form.titulo.trim(),
+        empresa: form.empresa.trim(),
+        anunciante: form.anunciante,
+        area: form.area,
+        nivel: form.nivel,
+        contrato: form.contrato,
+        modalidade: form.modalidade,
+        cidade: form.modalidade === 'Remoto' ? '' : form.cidade.trim(),
+        pais: form.pais.trim() || 'Brasil',
+        salario: form.salario.trim() || 'A combinar',
+        descricao: form.descricao.trim(),
+        requisitos: lista(form.requisitos),
+        linguagens: lista(form.linguagens),
+        beneficios: lista(form.beneficios),
+        contato: form.contato.trim(),
+        status: form.status,
         atualizadoEm: new Date().toISOString(),
       };
-
       if (editandoId) {
-        await updateDoc(doc(db, 'vagas', editandoId), dataToSave);
-        Alert.alert('Sucesso', 'Vaga atualizada com sucesso!', [
-          { text: 'OK', onPress: () => { resetForm(); setAbaAtiva('gerenciar'); } },
-        ]);
+        await updateDoc(doc(db, 'vagas', editandoId), dados);
+        setAviso({ titulo: 'Vaga atualizada', mensagem: 'As alterações já aparecem para todo mundo.', tipo: 'success' });
       } else {
         await addDoc(collection(db, 'vagas'), {
-          ...dataToSave,
-          autorId: auth.currentUser?.uid || '',
-          autorEmail: auth.currentUser?.email || '',
+          ...dados,
+          autorId: usuario.uid,
+          autorEmail: usuario.email || '',
           criadoEm: new Date().toISOString(),
         });
-        Alert.alert('Sucesso', 'Vaga publicada com sucesso!', [
-          { text: 'OK', onPress: () => { resetForm(); setAbaAtiva('gerenciar'); } },
-        ]);
+        setAviso({ titulo: 'Vaga publicada', mensagem: 'Ela já aparece em Exclusivas. Você pode encerrar ou editar em "Minhas vagas".', tipo: 'success' });
       }
+      limpar();
+      await carregarMinhas();
+      setAba('minhas');
     } catch (error: any) {
-      Alert.alert('Erro', error.message || 'Erro ao salvar vaga.');
+      setAviso({ titulo: 'Não foi possível salvar', mensagem: error?.message || 'Tente de novo em instantes.', tipo: 'error' });
     } finally {
-      setLoading(false);
+      setSalvando(false);
     }
   };
 
-  const handleDeleteVaga = async (vagaId: string) => {
-    Alert.alert(
-      'Deletar Vaga',
-      'Tem certeza que deseja deletar esta vaga? Esta ação não pode ser desfeita.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Deletar',
-          style: 'destructive',
-          onPress: async () => {
-            setDeletandoId(vagaId);
-            try {
-              await deleteDoc(doc(db, 'vagas', vagaId));
-              setMinhasVagas((prev) => prev.filter((v) => v.id !== vagaId));
-              Alert.alert('Sucesso', 'Vaga deletada com sucesso.');
-            } catch (error) {
-              Alert.alert('Erro', 'Erro ao deletar vaga.');
-            } finally {
-              setDeletandoId(null);
-            }
-          },
-        },
-      ]
-    );
+  const alternarStatus = async (v: VagaInterna) => {
+    const novo: StatusVaga = vagaAberta(v) ? 'encerrada' : 'aberta';
+    setAlterandoId(v.id);
+    try {
+      await updateDoc(doc(db, 'vagas', v.id), { status: novo, atualizadoEm: new Date().toISOString() });
+      setMinhas((prev) => prev.map((x) => (x.id === v.id ? { ...x, status: novo } : x)));
+    } catch (e: any) {
+      setAviso({ titulo: 'Não foi possível mudar o status', mensagem: e?.message || 'Tente de novo.', tipo: 'error' });
+    } finally {
+      setAlterandoId(null);
+    }
   };
 
+  const confirmarExclusao = async () => {
+    if (!excluir) return;
+    const alvo = excluir;
+    setExcluir(null);
+    setAlterandoId(alvo.id);
+    try {
+      await deleteDoc(doc(db, 'vagas', alvo.id));
+      setMinhas((prev) => prev.filter((v) => v.id !== alvo.id));
+    } catch (e: any) {
+      setAviso({ titulo: 'Não foi possível excluir', mensagem: e?.message || 'Tente de novo.', tipo: 'error' });
+    } finally {
+      setAlterandoId(null);
+    }
+  };
+
+  const abertas = minhas.filter(vagaAberta).length;
+
   return (
-    <View style={[styles.container, { paddingTop: insets.top + 24 }]}>
-      {/* Tabs */}
-      <View style={styles.tabsContainer}>
-        <TouchableOpacity
-          style={[styles.tab, abaAtiva === 'nova' && styles.tabActive]}
-          onPress={() => setAbaAtiva('nova')}
-        >
-          <Text style={[styles.tabText, abaAtiva === 'nova' && styles.tabTextActive]}>
-            Nova Vaga
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, abaAtiva === 'gerenciar' && styles.tabActive]}
-          onPress={() => setAbaAtiva('gerenciar')}
-        >
-          <Text style={[styles.tabText, abaAtiva === 'gerenciar' && styles.tabTextActive]}>
-            Gerenciar
-          </Text>
-        </TouchableOpacity>
-      </View>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <AppHeader
+          title="Publicar vaga"
+          subtitle="Para recrutadores e empresas divulgarem vagas de tecnologia com contato direto."
+        />
 
-      {abaAtiva === 'nova' ? (
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <ScrollView contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
-            {/* Illustration and Logo */}
-            <View style={{ alignItems: 'center', marginBottom: 20, marginTop: 10 }}>
-              <BrandLogo />
-            </View>
-            <View style={{ alignItems: 'center', marginBottom: 10 }}>
-              <IlluPostJob width={140} height={120} />
-            </View>
-            {/* Header */}
-            <View style={styles.header}>
-              <Text style={styles.title}>{editandoId ? 'Editar Vaga' : 'Publicar Vaga'}</Text>
-              <Text style={styles.subtitle}>{editandoId ? 'Altere os dados da oportunidade' : 'Preencha os dados da oportunidade'}</Text>
+        {!usuario ? (
+          <View style={[styles.card, { backgroundColor: colors.cardBackground }]}>
+            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Entre para publicar</Text>
+            <Text style={[styles.help, { color: colors.textSecondary }]}>
+              Só quem tem conta pode publicar, para você conseguir editar e encerrar a vaga depois.
+            </Text>
+            <PrimaryButton label="Entrar" onPress={() => router.push('/login')} style={{ marginTop: 16 }} />
+          </View>
+        ) : (
+          <>
+            {/* Alternador no estilo Apple */}
+            <View style={[styles.segmented, { backgroundColor: colors.fill }]}>
+              {(['nova', 'minhas'] as const).map((op) => (
+                <Pressable
+                  key={op}
+                  onPress={() => setAba(op)}
+                  style={[styles.segment, aba === op && [styles.segmentActive, { backgroundColor: colors.cardBackground }]]}
+                >
+                  <Text style={[styles.segmentText, { color: colors.textPrimary }, aba === op && styles.segmentTextActive]}>
+                    {op === 'nova' ? (editandoId ? 'Editando vaga' : 'Nova vaga') : `Minhas vagas${minhas.length ? ` (${minhas.length})` : ''}`}
+                  </Text>
+                </Pressable>
+              ))}
             </View>
 
-            {/* Form */}
-            <View style={styles.formContainer}>
-              <TextInputField
-                label="Título da Vaga"
-                placeholder="Ex: Senior React Developer"
-                icon="briefcase"
-                value={titulo}
-                onChangeText={setTitulo}
-              />
+            {aba === 'nova' ? (
+              <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+                <Secao titulo="Sobre a vaga">
+                  <TextInputField label="Cargo *" placeholder="Ex.: Pessoa desenvolvedora front-end" value={form.titulo} onChangeText={(t) => set('titulo', t)} />
+                  <Erro texto={erros.titulo} />
+                  <TextInputField label="Empresa *" placeholder='Nome da empresa ou "Confidencial"' value={form.empresa} onChangeText={(t) => set('empresa', t)} />
+                  <Erro texto={erros.empresa} />
+                  <Escolha rotulo="Quem está publicando" opcoes={OPCOES.anunciante} valor={form.anunciante} onChange={(v) => set('anunciante', v)} />
+                  <Escolha rotulo="Área" opcoes={OPCOES.area} valor={form.area} onChange={(v) => set('area', v)} />
+                  <Escolha rotulo="Nível" opcoes={OPCOES.nivel} valor={form.nivel} onChange={(v) => set('nivel', v)} />
+                </Secao>
 
-              <TextInputField
-                label="Empresa"
-                placeholder="Nome da empresa"
-                icon="business"
-                value={empresa}
-                onChangeText={setEmpresa}
-              />
+                <Secao titulo="Contrato e local">
+                  <Escolha rotulo="Tipo de contrato *" opcoes={OPCOES.contrato} valor={form.contrato} onChange={(v) => set('contrato', v)} erro={erros.contrato} />
+                  <Escolha rotulo="Modalidade *" opcoes={OPCOES.modalidade} valor={form.modalidade} onChange={(v) => set('modalidade', v)} erro={erros.modalidade} />
+                  {form.modalidade !== 'Remoto' && (
+                    <>
+                      <TextInputField label="Cidade" placeholder="Ex.: São Paulo, SP" value={form.cidade} onChangeText={(t) => set('cidade', t)} />
+                      <Erro texto={erros.cidade} />
+                    </>
+                  )}
+                  <TextInputField label="País" placeholder="Brasil" value={form.pais} onChangeText={(t) => set('pais', t)} />
+                  <TextInputField label="Salário ou faixa" placeholder="Ex.: R$ 6.000 a R$ 8.000 (vazio = A combinar)" value={form.salario} onChangeText={(t) => set('salario', t)} />
+                </Secao>
 
-              <View style={styles.row}>
-                <View style={{ flex: 1, marginRight: 12 }}>
-                  <TextInputField
-                    label="Tipo de Contrato"
-                    placeholder="PJ, CLT, Freelance"
-                    icon="description"
-                    value={contrato}
-                    onChangeText={setContrato}
+                <Secao titulo="Detalhes">
+                  <Text style={[styles.label, { color: colors.textPrimary }]}>Descrição *</Text>
+                  <TextInput
+                    placeholder="O que a pessoa vai fazer, como é o time e o que torna a vaga interessante."
+                    value={form.descricao}
+                    onChangeText={(t) => set('descricao', t)}
+                    multiline
+                    style={[styles.textarea, { backgroundColor: colors.cardBackground, borderColor: erros.descricao ? colors.danger : colors.border, color: colors.textPrimary }]}
+                    placeholderTextColor={colors.textTertiary}
                   />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <TextInputField
-                    label="Salário"
-                    placeholder="A combinar"
-                    icon="attach-money"
-                    value={salario}
-                    onChangeText={setSalario}
-                  />
-                </View>
-              </View>
+                  <Erro texto={erros.descricao} />
+                  <TextInputField label="Requisitos (separados por vírgula)" placeholder="Ex.: 2 anos com React, inglês intermediário" value={form.requisitos} onChangeText={(t) => set('requisitos', t)} />
+                  <TextInputField label="Tecnologias (separadas por vírgula)" placeholder="Ex.: TypeScript, Node.js, AWS" value={form.linguagens} onChangeText={(t) => set('linguagens', t)} />
+                  <TextInputField label="Benefícios (separados por vírgula)" placeholder="Ex.: Vale-refeição, plano de saúde, auxílio home office" value={form.beneficios} onChangeText={(t) => set('beneficios', t)} />
+                </Secao>
 
-              {/* Description Textarea */}
-              <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>DESCRIÇÃO</Text>
-                <TextInput
-                  placeholder="Descrição completa da vaga..."
-                  value={descricao}
-                  onChangeText={setDescricao}
-                  multiline
-                  numberOfLines={6}
-                  style={[styles.textarea]}
-                  placeholderTextColor={COLORS.textSecondary}
+                <Secao titulo="Como se candidatar">
+                  <TextInputField label="Contato *" placeholder="E-mail, WhatsApp com DDD ou link de inscrição" value={form.contato} onChangeText={(t) => set('contato', t)} autoCapitalize="none" />
+                  <Erro texto={erros.contato} />
+                  <Text style={[styles.help, { color: colors.textSecondary }]}>
+                    Quem se interessar fala direto com você por esse contato. O TechConnect não recebe currículos.
+                  </Text>
+                </Secao>
+
+                {editandoId && (
+                  <Secao titulo="Status">
+                    <Escolha
+                      rotulo="A vaga está"
+                      opcoes={['Aberta', 'Encerrada']}
+                      valor={form.status === 'aberta' ? 'Aberta' : 'Encerrada'}
+                      onChange={(v) => set('status', v === 'Aberta' ? 'aberta' : 'encerrada')}
+                    />
+                  </Secao>
+                )}
+
+                <PrimaryButton
+                  label={salvando ? 'Salvando…' : editandoId ? 'Salvar alterações' : 'Publicar vaga'}
+                  onPress={publicar}
+                  disabled={salvando}
+                  style={{ marginTop: 8 }}
                 />
+                {editandoId && (
+                  <Pressable onPress={limpar} style={styles.linkButton}>
+                    <Text style={[styles.linkButtonText, { color: colors.brandText }]}>Cancelar edição</Text>
+                  </Pressable>
+                )}
+              </KeyboardAvoidingView>
+            ) : carregandoMinhas ? (
+              <ActivityIndicator color={colors.textSecondary} style={{ marginTop: 40 }} />
+            ) : minhas.length === 0 ? (
+              <View style={[styles.card, { backgroundColor: colors.cardBackground, alignItems: 'center' }]}>
+                <Ionicons name="briefcase-outline" size={32} color={colors.textTertiary} />
+                <Text style={[styles.cardTitle, { color: colors.textPrimary, marginTop: 8 }]}>Nenhuma vaga publicada</Text>
+                <Text style={[styles.help, { color: colors.textSecondary, textAlign: 'center' }]}>
+                  As vagas que você publicar aparecem aqui para editar, encerrar ou excluir.
+                </Text>
               </View>
+            ) : (
+              <>
+                <Text style={[styles.help, { color: colors.textSecondary, marginBottom: 12 }]}>
+                  {abertas} aberta{abertas === 1 ? '' : 's'} · {minhas.length - abertas} encerrada{minhas.length - abertas === 1 ? '' : 's'}.
+                  Encerre a vaga quando ela for preenchida: ela sai da Início e aparece como encerrada na busca.
+                </Text>
+                {minhas.map((v) => {
+                  const aberta = vagaAberta(v);
+                  const ocupado = alterandoId === v.id;
+                  return (
+                    <View key={v.id} style={[styles.card, { backgroundColor: colors.cardBackground, marginBottom: 12 }]}>
+                      <View style={styles.vagaTop}>
+                        <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => router.push(`/job/${v.id}`)}>
+                          <Text style={[styles.cardTitle, { color: colors.textPrimary }]} numberOfLines={2}>{v.titulo}</Text>
+                          <Text style={[styles.help, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {[v.empresa, resumoVaga(v)].filter(Boolean).join(' · ')}
+                          </Text>
+                        </Pressable>
+                        <View style={[styles.pill, { backgroundColor: aberta ? colors.primaryLight : colors.fill }]}>
+                          <View style={[styles.dot, { backgroundColor: aberta ? colors.success : colors.textTertiary }]} />
+                          <Text style={[styles.pillText, { color: aberta ? colors.brandText : colors.textSecondary }]}>
+                            {aberta ? 'Aberta' : 'Encerrada'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={[styles.actions, { borderTopColor: colors.separator }]}>
+                        <Acao icone={aberta ? 'pause-circle-outline' : 'play-circle-outline'} texto={aberta ? 'Encerrar vaga' : 'Reabrir vaga'} onPress={() => alternarStatus(v)} disabled={ocupado} />
+                        <Acao icone="create-outline" texto="Editar" onPress={() => editar(v)} disabled={ocupado} />
+                        <Acao icone="trash-outline" texto="Excluir" perigo onPress={() => setExcluir(v)} disabled={ocupado} />
+                      </View>
+                    </View>
+                  );
+                })}
+              </>
+            )}
+          </>
+        )}
+      </ScrollView>
 
-              <TextInputField
-                label="Requisitos (separados por vírgula)"
-                placeholder="Ex: Inglês avançado, React"
-                icon="check-circle"
-                value={requisitos}
-                onChangeText={setRequisitos}
-              />
-
-              <TextInputField
-                label="Linguagens e Ferramentas (separadas por vírgula)"
-                placeholder="Ex: JavaScript, Node, AWS"
-                icon="code"
-                value={linguagens}
-                onChangeText={setLinguagens}
-              />
-
-              <TextInputField
-                label="Contato"
-                placeholder="Email ou telefone"
-                icon="email"
-                value={contato}
-                onChangeText={setContato}
-              />
-
-              {/* Publish Button */}
-              <PrimaryButton label={loading ? '' : (editandoId ? 'Atualizar Vaga' : 'Publicar Vaga')} onPress={handlePublicar} />
-              {loading && (
-                <ActivityIndicator color={COLORS.primary} size="large" style={{ marginVertical: 16 }} />
-              )}
-              {editandoId && (
-                <TouchableOpacity onPress={resetForm} style={{ marginTop: 12, alignItems: 'center' }}>
-                  <Text style={{ color: COLORS.textSecondary }}>Cancelar edição</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      ) : (
-        <ScrollView contentContainerStyle={styles.vagasListContent}>
-          {loadingVagas ? (
-            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-              <ActivityIndicator color={COLORS.primary} size="large" />
-            </View>
-          ) : minhasVagas.length === 0 ? (
-            <View style={styles.emptyState}>
-              <MaterialIcons name="inbox" size={48} color={COLORS.textSecondary} />
-              <Text style={styles.emptyText}>Nenhuma vaga publicada ainda</Text>
-            </View>
-          ) : (
-            minhasVagas.map((vaga) => (
-              <Card key={vaga.id} style={styles.vagaItem}>
-                <View style={styles.vagaHeader}>
-                  <TouchableOpacity onPress={() => router.push(`/job/${vaga.id}`)} style={{ flex: 1 }}>
-                    <Text style={styles.vagaTitle} numberOfLines={2}>
-                      {vaga.titulo}
-                    </Text>
-                    <Text style={styles.vagaCompany}>{vaga.empresa}</Text>
-                  </TouchableOpacity>
-                  <View style={{ flexDirection: 'row', gap: 12 }}>
-                    <TouchableOpacity onPress={() => handleEditVaga(vaga)}>
-                      <MaterialIcons name="edit" size={22} color={COLORS.primary} />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => handleDeleteVaga(vaga.id)}
-                      disabled={deletandoId === vaga.id}
-                    >
-                      <MaterialIcons
-                        name="delete-outline"
-                        size={22}
-                        color={deletandoId === vaga.id ? COLORS.textSecondary : '#EF4444'}
-                      />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-                <View style={styles.vagaFooter}>
-                  <Text style={styles.vagaMeta}>{vaga.contrato}</Text>
-                  <Text style={styles.vagaMeta}>•</Text>
-                  <Text style={styles.vagaMeta}>{vaga.tipo || 'Remoto'}</Text>
-                </View>
-              </Card>
-            ))
-          )}
-        </ScrollView>
-      )}
+      <CustomAlert
+        visible={!!aviso}
+        title={aviso?.titulo || ''}
+        message={aviso?.mensagem || ''}
+        type={aviso?.tipo}
+        onClose={() => setAviso(null)}
+      />
+      <CustomAlert
+        visible={!!excluir}
+        title="Excluir esta vaga?"
+        message={`"${excluir?.titulo || ''}" será apagada para sempre. Se ela só foi preenchida, prefira "Encerrar vaga".`}
+        type="warning"
+        showCancel
+        confirmText="Excluir"
+        onClose={() => setExcluir(null)}
+        onConfirm={confirmarExclusao}
+      />
     </View>
   );
 }
 
+function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.secao}>
+      <Text style={[styles.secaoTitulo, { color: colors.textSecondary }]}>{titulo.toUpperCase()}</Text>
+      <View style={[styles.card, { backgroundColor: colors.cardBackground }]}>{children}</View>
+    </View>
+  );
+}
+
+function Escolha({ rotulo, opcoes, valor, onChange, erro }: { rotulo: string; opcoes: string[]; valor: string; onChange: (v: string) => void; erro?: string }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <Text style={[styles.label, { color: colors.textPrimary }]}>{rotulo}</Text>
+      <View style={styles.chips}>
+        {opcoes.map((op) => (
+          <FilterChip key={op} label={op} active={valor === op} onPress={() => onChange(valor === op ? '' : op)} />
+        ))}
+      </View>
+      <Erro texto={erro} />
+    </View>
+  );
+}
+
+function Erro({ texto }: { texto?: string }) {
+  const { colors } = useTheme();
+  if (!texto) return null;
+  return <Text style={[styles.erro, { color: colors.danger }]}>{texto}</Text>;
+}
+
+function Acao({ icone, texto, onPress, disabled, perigo }: { icone: keyof typeof Ionicons.glyphMap; texto: string; onPress: () => void; disabled?: boolean; perigo?: boolean }) {
+  const { colors } = useTheme();
+  const cor = perigo ? colors.danger : colors.textPrimary;
+  return (
+    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [styles.acao, (pressed || disabled) && { opacity: 0.5 }]}>
+      <Ionicons name={icone} size={18} color={cor} />
+      <Text style={[styles.acaoTexto, { color: cor }]}>{texto}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  tabsContainer: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    paddingHorizontal: 16,
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 12,
-    borderBottomWidth: 3,
-    borderBottomColor: 'transparent',
-  },
-  tabActive: {
-    borderBottomColor: COLORS.accent,
-  },
-  tabText: {
-    fontSize: 14,
-    fontWeight: '600',
-    fontFamily: 'DMSans_600SemiBold',
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-  },
-  tabTextActive: {
-    color: COLORS.accent,
-  },
-  formContent: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 100,
-  },
-  header: {
-    marginBottom: 28,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    fontFamily: 'DMSans_800ExtraBold',
-    color: COLORS.textMain,
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 13,
-    fontFamily: 'DMSans_400Regular',
-    color: COLORS.textSecondary,
-  },
-  formContainer: {
-    gap: 16,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  inputContainer: {
-    marginBottom: 16,
-  },
-  inputLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    fontFamily: 'DMSans_600SemiBold',
-    color: COLORS.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.04,
-    marginBottom: 8,
-  },
+  scroll: { paddingHorizontal: 20, paddingBottom: 48 },
+  segmented: { flexDirection: 'row', borderRadius: 10, padding: 2, marginBottom: 20 },
+  segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  segmentActive: { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  segmentText: { fontSize: 14, fontFamily: 'DMSans_500Medium' },
+  segmentTextActive: { fontFamily: 'DMSans_700Bold' },
+  secao: { marginBottom: 20 },
+  secaoTitulo: { fontSize: 12, fontFamily: 'DMSans_600SemiBold', letterSpacing: 0.5, marginBottom: 8, marginLeft: 4 },
+  card: { borderRadius: 16, padding: 16 },
+  cardTitle: { fontSize: 16, lineHeight: 21, fontFamily: 'DMSans_700Bold' },
+  label: { fontSize: 13, fontFamily: 'DMSans_600SemiBold', marginBottom: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap' },
+  help: { fontSize: 14, lineHeight: 20, fontFamily: 'DMSans_400Regular', marginTop: 4 },
+  erro: { fontSize: 13, fontFamily: 'DMSans_500Medium', marginTop: -8, marginBottom: 12 },
   textarea: {
-    backgroundColor: '#F9F9FC',
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
+    minHeight: 140,
+    borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: 14,
-    fontFamily: 'DMSans_500Medium',
-    color: COLORS.textMain,
-    textAlignVertical: 'top',
-  },
-  vagasListContent: {
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    paddingBottom: 100,
-    gap: 12,
-  },
-  emptyState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    minHeight: 300,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: COLORS.textSecondary,
-    marginTop: 12,
-  },
-  vagaItem: {
-    paddingVertical: 12,
-  },
-  vagaHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 8,
-  },
-  vagaTitle: {
     fontSize: 16,
-    fontWeight: '800',
-    fontFamily: 'DMSans_800ExtraBold',
-    color: COLORS.textMain,
-    marginBottom: 6,
-  },
-  vagaCompany: {
-    fontSize: 13,
-    fontFamily: 'DMSans_500Medium',
-    color: COLORS.textSecondary,
-  },
-  vagaFooter: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 12,
-  },
-  vagaMeta: {
-    fontSize: 12,
+    lineHeight: 22,
     fontFamily: 'DMSans_400Regular',
-    color: COLORS.textSecondary,
+    textAlignVertical: 'top',
+    marginBottom: 16,
   },
+  linkButton: { alignItems: 'center', paddingVertical: 14 },
+  linkButtonText: { fontSize: 15, fontFamily: 'DMSans_600SemiBold' },
+  vagaTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 100 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  pillText: { fontSize: 12, fontFamily: 'DMSans_600SemiBold' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 14, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  acao: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, paddingHorizontal: 8, borderRadius: 8 },
+  acaoTexto: { fontSize: 14, fontFamily: 'DMSans_500Medium' },
 });

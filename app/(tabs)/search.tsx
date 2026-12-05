@@ -1,466 +1,303 @@
-import { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-  FlatList,
-  Modal,
-} from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { useState, useEffect, useMemo } from 'react';
+import { View, Text, StyleSheet, Pressable, ActivityIndicator, FlatList } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { collection, getDocs } from 'firebase/firestore';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { db, auth } from '../../src/services/firebaseConfig';
-import {
-  buscarVagasComCache,
-  limparCacheVagas,
-  VagaExterna,
-} from '../../src/services/vagasExternas';
+import { buscarVagasComCache, calcularTempoRelativo, VagaExterna } from '../../src/services/vagasExternas';
+import { VagaInterna, vagaAberta, resumoVaga } from '../../src/services/vagasInternas';
+import { detectarPais } from '../../src/services/paises';
 import { salvarFavorito, removerFavorito, buscarFavoritos } from '../../src/services/favoritos';
-import { useRouter } from 'expo-router';
-import { COLORS, Card, Tag, FilterChip, TextInputField } from '../../components/ui';
-import { BrandLogo } from '../../components/BrandLogo';
-import { IlluSearch } from '../../assets/illustrations';
+import { FilterChip, TextInputField } from '../../components/ui';
+import { AppHeader } from '../../components/AppHeader';
+import { CountryPicker } from '../../components/CountryPicker';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsDesktop } from '../../hooks/useLayout';
 
-interface VagaInterna {
+// Formato único para as duas listas (do mundo e exclusivas)
+type Item = {
   id: string;
   titulo: string;
   empresa: string;
-  contrato: string;
-  salario: string;
-  descricao: string;
-  tipo: string;
-  criadoEm: string;
+  detalhe: string;
+  pais: string;
+  tags: string[];
+  tempo: string;
+  exclusiva: boolean;
+  aberta: boolean;
+  fonte?: string;
+  link?: string;
+};
+
+const GRUPOS: { chave: 'modalidade' | 'contrato' | 'nivel'; rotulo: string; opcoes: string[] }[] = [
+  { chave: 'modalidade', rotulo: 'Modalidade', opcoes: ['Remoto', 'Híbrido', 'Presencial'] },
+  { chave: 'contrato', rotulo: 'Contrato', opcoes: ['CLT', 'PJ', 'Freelance', 'Estágio', 'Tempo integral'] },
+  { chave: 'nivel', rotulo: 'Nível', opcoes: ['Júnior', 'Pleno', 'Sênior', 'Liderança'] },
+];
+
+const TODOS = 'Todos os países';
+
+function deExterna(v: VagaExterna): Item {
+  return {
+    id: v.id, titulo: v.titulo, empresa: v.empresa, detalhe: v.local, pais: v.pais, tags: v.tags,
+    tempo: v.tempoPostagem, exclusiva: false, aberta: true, fonte: v.fonte, link: v.link,
+  };
 }
 
-const FILTROS = ['Todos', 'Nacionais', 'Internacionais', 'Remoto', 'Híbrido', 'PJ', 'CLT'];
+function deInterna(v: VagaInterna): Item {
+  const pais = v.pais ? detectarPais(v.pais, v.pais) : 'Brasil';
+  return {
+    id: v.id, titulo: v.titulo, empresa: v.empresa, detalhe: resumoVaga(v) || pais, pais,
+    tags: [v.modalidade, v.contrato, v.nivel].filter(Boolean) as string[],
+    tempo: v.criadoEm ? calcularTempoRelativo(v.criadoEm) : '', exclusiva: true, aberta: vagaAberta(v),
+  };
+}
 
 export default function SearchScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const [searchText, setSearchText] = useState('');
-  const [abaAtiva, setAbaAtiva] = useState<'externas' | 'internas'>('externas');
-  const [filtroAtivo, setFiltroAtivo] = useState('Todos');
-
-  const [vagasExternas, setVagasExternas] = useState<VagaExterna[]>([]);
-  const [vagasInternas, setVagasInternas] = useState<VagaInterna[]>([]);
+  const { colors } = useTheme();
+  const isDesktop = useIsDesktop();
+  const params = useLocalSearchParams<{ aba?: string }>();
+  const [aba, setAba] = useState<'externas' | 'internas'>(params.aba === 'internas' ? 'internas' : 'externas');
+  const [texto, setTexto] = useState('');
+  const [pais, setPais] = useState(TODOS);
+  const [filtros, setFiltros] = useState<Record<string, string>>({});
+  const [mostrarFiltros, setMostrarFiltros] = useState(false);
+  const [externas, setExternas] = useState<Item[]>([]);
+  const [internas, setInternas] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
-  const [favoritosMap, setFavoritosMap] = useState<Record<string, string>>({});
-  const [salvandoFavId, setSalvandoFavId] = useState<string | null>(null);
-  const [modalFiltrosVisible, setModalFiltrosVisible] = useState(false);
-  const { colors, isDark } = useTheme();
-
+  const [favoritos, setFavoritos] = useState<Record<string, string>>({});
+  const [salvandoFav, setSalvandoFav] = useState<string | null>(null);
   const userId = auth.currentUser?.uid;
 
+  // Atalhos da Início ("Ver todas" das exclusivas) abrem direto na aba certa
   useEffect(() => {
-    carregarTudo();
-  }, []);
+    if (params.aba === 'internas' || params.aba === 'externas') setAba(params.aba);
+  }, [params.aba]);
 
-  const carregarTudo = async (forcar = false) => {
-    setLoading(true);
-    try {
-      if (forcar) await limparCacheVagas();
-
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
       try {
         const snap = await getDocs(collection(db, 'vagas'));
-        const internas = snap.docs.map((d) => ({ id: d.id, ...d.data() } as VagaInterna));
-        
-        setVagasInternas([...internas].sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || '')));
+        const lista = snap.docs
+          .map((d) => deInterna({ id: d.id, ...d.data() } as VagaInterna))
+          .sort((a, b) => Number(b.aberta) - Number(a.aberta)); // encerradas no fim
+        setInternas(lista);
       } catch (e) {
-        console.log('Erro vagas internas:', e);
+        console.log('Erro vagas exclusivas:', e);
       }
-
       try {
-        const ext = await buscarVagasComCache();
-        setVagasExternas(ext);
+        setExternas((await buscarVagasComCache()).map(deExterna));
       } catch (e) {
-        console.log('Erro vagas globais:', e);
+        console.log('Erro vagas do mundo:', e);
       }
-
       if (userId) {
         try {
-          const favs = await buscarFavoritos(userId);
           const mapa: Record<string, string> = {};
-          favs.forEach((f) => {
-            mapa[f.vagaId] = f.id!;
-          });
-          setFavoritosMap(mapa);
-        } catch (e) {}
+          (await buscarFavoritos(userId)).forEach((f) => (mapa[f.vagaId] = f.id!));
+          setFavoritos(mapa);
+        } catch {}
       }
-    } finally {
       setLoading(false);
-    }
-  };
+    })();
+  }, []);
 
-  const toggleFavorito = async (vaga: any) => {
-    if (!userId) return;
-    setSalvandoFavId(vaga.id);
+  // Ao trocar de aba, o país escolhido pode não existir na outra lista
+  useEffect(() => setPais(TODOS), [aba]);
+
+  const base = aba === 'externas' ? externas : internas;
+
+  // Países presentes na lista atual, do mais comum ao menos comum
+  const paises = useMemo(() => {
+    const contagem: Record<string, number> = {};
+    base.forEach((v) => (contagem[v.pais] = (contagem[v.pais] || 0) + 1));
+    return Object.entries(contagem).sort((a, b) => b[1] - a[1]);
+  }, [base]);
+
+  const resultado = useMemo(() => {
+    const termo = texto.trim().toLowerCase();
+    return base.filter((v) => {
+      if (pais !== TODOS && v.pais !== pais) return false;
+      if (termo && !`${v.titulo} ${v.empresa} ${v.detalhe} ${v.tags.join(' ')}`.toLowerCase().includes(termo)) return false;
+      return Object.values(filtros).every((f) => !f || v.tags.includes(f));
+    });
+  }, [base, texto, pais, filtros]);
+
+  const qtdFiltros = Object.values(filtros).filter(Boolean).length;
+
+  const alternarFavorito = async (v: Item) => {
+    if (!userId) return router.push('/login');
+    setSalvandoFav(v.id);
     try {
-      if (favoritosMap[vaga.id]) {
-        await removerFavorito(favoritosMap[vaga.id]);
-        setFavoritosMap((prev) => {
-          const novo = { ...prev };
-          delete novo[vaga.id];
-          return novo;
+      if (favoritos[v.id]) {
+        await removerFavorito(favoritos[v.id]);
+        setFavoritos((p) => {
+          const n = { ...p };
+          delete n[v.id];
+          return n;
         });
       } else {
-        await salvarFavorito({
-          userId,
-          vagaId: vaga.id,
-          titulo: vaga.titulo,
-          empresa: vaga.empresa,
-          fonte: vaga.fonte || 'Interna',
-          link: vaga.link,
-        });
-        setFavoritosMap((prev) => ({ ...prev, [vaga.id]: 'temp' }));
+        await salvarFavorito({ userId, vagaId: v.id, titulo: v.titulo, empresa: v.empresa, fonte: v.fonte || 'TechConnect', link: v.link });
+        const mapa: Record<string, string> = {};
+        (await buscarFavoritos(userId)).forEach((f) => (mapa[f.vagaId] = f.id!));
+        setFavoritos(mapa);
       }
     } finally {
-      setSalvandoFavId(null);
+      setSalvandoFav(null);
     }
   };
 
-  const vagasParaMostrar = abaAtiva === 'externas' ? vagasExternas : vagasInternas;
-  const vagasFiltradas = vagasParaMostrar.filter((v: any) => {
-    const match = `${v.titulo} ${v.empresa}`.toLowerCase().includes(searchText.toLowerCase());
-    
-    let filtroMatch = true;
-    if (filtroAtivo !== 'Todos') {
-      if (filtroAtivo === 'Nacionais') {
-        filtroMatch = v.local?.toLowerCase().includes('brasil') || v.local?.toLowerCase().includes('br');
-      } else if (filtroAtivo === 'Internacionais') {
-        filtroMatch = !(v.local?.toLowerCase().includes('brasil') || v.local?.toLowerCase().includes('br'));
-      } else {
-        filtroMatch = v.tags && v.tags.some((t: string) => t.toLowerCase() === filtroAtivo.toLowerCase());
-      }
-    }
+  const cabecalho = (
+    <View>
+      <AppHeader title="Buscar vagas" subtitle="Filtre por país, modalidade, contrato e nível." />
 
-    return match && filtroMatch;
-  });
+      <View style={styles.searchRow}>
+        <View style={{ flex: 1 }}>
+          <TextInputField placeholder="Cargo, empresa ou tecnologia" icon="search" value={texto} onChangeText={setTexto} style={{ marginBottom: 0 }} />
+        </View>
+        <Pressable
+          onPress={() => setMostrarFiltros(!mostrarFiltros)}
+          accessibilityLabel="Mostrar filtros"
+          style={[styles.filterBtn, { backgroundColor: mostrarFiltros || qtdFiltros ? colors.textPrimary : colors.cardBackground, borderColor: colors.border }]}
+        >
+          <Ionicons name="options-outline" size={20} color={mostrarFiltros || qtdFiltros ? colors.background : colors.textPrimary} />
+          {qtdFiltros > 0 && <Text style={[styles.filterCount, { color: colors.background }]}>{qtdFiltros}</Text>}
+        </Pressable>
+      </View>
 
-  const hasInteracted = searchText.trim().length > 0 || filtroAtivo !== 'Todos';
+      {mostrarFiltros && (
+        <View style={[styles.filterPanel, { backgroundColor: colors.cardBackground }]}>
+          {GRUPOS.map((g) => (
+            <View key={g.chave} style={{ marginBottom: 8 }}>
+              <Text style={[styles.filterLabel, { color: colors.textSecondary }]}>{g.rotulo}</Text>
+              <View style={styles.chips}>
+                {g.opcoes.map((op) => (
+                  <FilterChip
+                    key={op}
+                    label={op}
+                    active={filtros[g.chave] === op}
+                    onPress={() => setFiltros((f) => ({ ...f, [g.chave]: f[g.chave] === op ? '' : op }))}
+                  />
+                ))}
+              </View>
+            </View>
+          ))}
+          {qtdFiltros > 0 && (
+            <Pressable onPress={() => setFiltros({})}>
+              <Text style={[styles.clear, { color: colors.brandText }]}>Limpar filtros</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      <View style={[styles.segmented, { backgroundColor: colors.fill }]}>
+        {(['externas', 'internas'] as const).map((op) => (
+          <Pressable key={op} onPress={() => setAba(op)} style={[styles.segment, aba === op && [styles.segmentActive, { backgroundColor: colors.cardBackground }]]}>
+            <Text style={[styles.segmentText, { color: colors.textPrimary }, aba === op && styles.segmentTextActive]}>
+              {op === 'externas' ? `Do mundo (${externas.length})` : `Exclusivas (${internas.filter((v) => v.aberta).length})`}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {paises.length > 1 && (
+        <CountryPicker valor={pais} todos={TODOS} opcoes={paises} total={base.length} onChange={setPais} />
+      )}
+
+      <Text style={[styles.counter, { color: colors.textSecondary }]}>
+        {loading ? 'Carregando vagas…' : `${resultado.length} vaga${resultado.length === 1 ? '' : 's'}`}
+      </Text>
+    </View>
+  );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top + 24 }]}>
-      {/* Header Row */}
-      <View style={[styles.header, { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 16, marginBottom: 12 }]}>
-        <View style={{ flexShrink: 1, paddingRight: 16 }}>
-          <View style={{ marginBottom: 12, alignSelf: 'flex-start' }}>
-            <BrandLogo />
-          </View>
-          <Text style={[styles.title, { color: colors.textMain }]}>Explorar Vagas</Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Encontre a oportunidade perfeita</Text>
-        </View>
-        <IlluSearch width={110} height={100} style={{ marginLeft: 'auto' }} />
-      </View>
-
-      {/* Search & Filter Row */}
-      <View style={{ paddingHorizontal: 16, marginBottom: 16 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <TextInputField
-              placeholder="Ex: React, Designer, Remoto..."
-              icon="search"
-              value={searchText}
-              onChangeText={setSearchText}
-            />
-          </View>
-          
-          <TouchableOpacity 
-            style={{ width: 48, height: 48, backgroundColor: colors.primary, borderRadius: 8, justifyContent: 'center', alignItems: 'center' }}
-            onPress={() => { /* feedback visual, busca já é realtime */ }}
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <FlatList
+        key={isDesktop ? 'grade' : 'lista'}
+        numColumns={isDesktop ? 2 : 1}
+        columnWrapperStyle={isDesktop ? { gap: 12 } : undefined}
+        data={loading ? [] : resultado}
+        keyExtractor={(v) => v.id}
+        ListHeaderComponent={cabecalho}
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator color={colors.textSecondary} style={{ marginTop: 40 }} />
+          ) : (
+            <View style={[styles.empty, { backgroundColor: colors.cardBackground }]}>
+              <Ionicons name="search-outline" size={28} color={colors.textTertiary} />
+              <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>Nenhuma vaga com esses filtros</Text>
+              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Tente outro país, outra palavra ou limpe os filtros.</Text>
+            </View>
+          )
+        }
+        renderItem={({ item: v }) => (
+          <Pressable
+            onPress={() => router.push(v.exclusiva ? `/job/${v.id}` : `/job/${v.id}?fonte=${v.fonte || ''}`)}
+            style={({ pressed, hovered }: any) => [
+              styles.item,
+              isDesktop && { flex: 1 },
+              { backgroundColor: hovered ? colors.fill : colors.cardBackground, opacity: pressed ? 0.7 : v.aberta ? 1 : 0.6 },
+            ]}
           >
-            <MaterialIcons name="check" size={24} color={isDark ? colors.background : COLORS.surface} />
-          </TouchableOpacity>
-
-          {/* Botão de Filtro Retrátil */}
-          <TouchableOpacity 
-            style={{ width: 48, height: 48, backgroundColor: colors.cardBackground, borderRadius: 8, borderWidth: 1, borderColor: colors.border, justifyContent: 'center', alignItems: 'center' }}
-            onPress={() => setModalFiltrosVisible(!modalFiltrosVisible)}
-          >
-            <MaterialIcons name="filter-list" size={24} color={colors.textMain} />
-            {filtroAtivo !== 'Todos' && (
-              <View style={{ position: 'absolute', top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent }} />
-            )}
-          </TouchableOpacity>
-        </View>
-        <Text style={[styles.searchHint, { color: colors.textSecondary, marginTop: 8, marginBottom: 12 }]}>
-          Dica: Pesquise por linguagens, cargos ou modelo.
-        </Text>
-
-        {/* Filtros Retráteis */}
-        {modalFiltrosVisible && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
-            {FILTROS.map((filtro) => (
-              <FilterChip
-                key={filtro}
-                label={filtro}
-                active={filtroAtivo === filtro}
-                onPress={() => setFiltroAtivo(filtro)}
-              />
-            ))}
-          </View>
-        )}
-      </View>
-
-      {/* Tabs */}
-      <View style={[styles.tabsContainer, { borderBottomColor: colors.border }]}>
-        <TouchableOpacity
-          style={[styles.tab, abaAtiva === 'externas' && { borderBottomColor: colors.accent }]}
-          onPress={() => setAbaAtiva('externas')}
-        >
-          <Text style={[styles.tabText, { color: colors.textSecondary }, abaAtiva === 'externas' && { color: colors.accent }]}>
-            Globais
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, abaAtiva === 'internas' && { borderBottomColor: colors.accent }]}
-          onPress={() => setAbaAtiva('internas')}
-        >
-          <Text style={[styles.tabText, { color: colors.textSecondary }, abaAtiva === 'internas' && { color: colors.accent }]}>
-            TechConnect
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Counter */}
-      <Text style={[styles.counter, { color: colors.textSecondary }]}>{vagasFiltradas.length} oportunidades encontradas</Text>
-
-      {/* Vagas List */}
-      {loading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator color={colors.primary} size="large" />
-        </View>
-      ) : vagasFiltradas.length === 0 ? (
-        <View style={styles.emptyStateContainer}>
-          <Text style={[styles.emptyStateTitle, { color: colors.textMain }]}>Nenhuma vaga encontrada 🌍</Text>
-          <Text style={[styles.emptyStateDesc, { color: colors.textSecondary }]}>Tente pesquisar usando outras palavras-chave ou altere os filtros.</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={vagasFiltradas}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }: { item: any }) => (
-            <TouchableOpacity onPress={() => router.push(`/job/${item.id}?fonte=${item.fonte || ''}`)} activeOpacity={0.8}>
-              <Card style={styles.vagaItem}>
-                <View style={styles.vagaMainRow}>
-                  {/* Info na esquerda */}
-                  <View style={styles.vagaInfo}>
-                    <Text style={[styles.vagaTitle, { color: colors.textMain }]} numberOfLines={2}>
-                      {item.titulo}
-                    </Text>
-                    <Text style={[styles.vagaCompany, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {item.empresa || 'Confidencial'}
-                    </Text>
-                    <Text style={[styles.vagaLocation, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {item.local || 'Não especificada'}
-                    </Text>
-                    
-                    {item.tags && item.tags.length > 0 && (
-                      <View style={styles.vagaTags}>
-                        {item.tags.slice(0, 2).map((tag: string, i: number) => (
-                          <Tag key={i} label={tag} variant="gray" />
-                        ))}
-                      </View>
-                    )}
-                  </View>
-
-                  {/* Botão Favorito na direita */}
-                  <TouchableOpacity
-                    onPress={() => toggleFavorito(item)}
-                    disabled={salvandoFavId === item.id}
-                    style={styles.favoriteBtn}
-                  >
-                    <MaterialIcons
-                      name={favoritosMap[item.id] ? 'favorite' : 'favorite-border'}
-                      size={22}
-                      color={favoritosMap[item.id] ? colors.accent : colors.textSecondary}
-                    />
-                  </TouchableOpacity>
-                </View>
-
-              <View style={[styles.vagaFooter, { borderTopColor: colors.border }]}>
-                <Text style={[styles.vagaTime, { color: colors.textSecondary }]}>{item.tempoPostagem || item.data}</Text>
-                {item.tipo === 'local' && <Tag label="⭐ Vaga Exclusiva" variant="purple" />}
+            <View style={styles.itemTop}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.itemTitle, { color: colors.textPrimary }]} numberOfLines={2}>{v.titulo}</Text>
+                <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>{v.empresa || 'Empresa confidencial'}</Text>
+                <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>{v.detalhe}</Text>
               </View>
-            </Card>
-          </TouchableOpacity>
-          )}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-        />
-      )}
+              <Pressable onPress={() => alternarFavorito(v)} disabled={salvandoFav === v.id} hitSlop={10} accessibilityLabel="Salvar nos favoritos">
+                <Ionicons name={favoritos[v.id] ? 'heart' : 'heart-outline'} size={22} color={favoritos[v.id] ? colors.danger : colors.textTertiary} />
+              </Pressable>
+            </View>
+            <View style={styles.itemBottom}>
+              {!v.aberta && <Badge texto="Encerrada" />}
+              {v.exclusiva && v.aberta && <Badge texto="Exclusiva" destaque />}
+              {v.tags.slice(0, 3).map((t) => <Badge key={t} texto={t} />)}
+              <Text style={[styles.itemTime, { color: colors.textTertiary }]}>{v.tempo}</Text>
+            </View>
+          </Pressable>
+        )}
+        contentContainerStyle={styles.list}
+        showsVerticalScrollIndicator={false}
+      />
+    </View>
+  );
+}
+
+function Badge({ texto, destaque }: { texto: string; destaque?: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.badge, { backgroundColor: destaque ? colors.primaryLight : colors.fill }]}>
+      <Text style={[styles.badgeText, { color: destaque ? colors.brandText : colors.textSecondary }]}>{texto}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 16,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: COLORS.textMain,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    marginTop: 4,
-  },
-  searchContainer: {
-    paddingHorizontal: 16,
-    marginBottom: 16,
-  },
-  searchHint: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    marginTop: 6,
-    marginLeft: 4,
-  },
-  chipsContainer: {
-    paddingHorizontal: 16,
-    marginBottom: 16,
-    maxHeight: 50,
-  },
-  chipsContent: {
-    gap: 8,
-    alignItems: 'flex-start',
-    paddingVertical: 2,
-  },
-  tabsContainer: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    paddingHorizontal: 16,
-    marginBottom: 16,
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 12,
-    borderBottomWidth: 3,
-    borderBottomColor: 'transparent',
-  },
-  tabActive: {
-    borderBottomColor: COLORS.accent,
-  },
-  tabText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-  },
-  tabTextActive: {
-    color: COLORS.accent,
-  },
-  counter: {
-    fontSize: 12,
-    marginHorizontal: 16,
-    marginBottom: 12,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  listContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 100,
-    gap: 12,
-  },
-  vagaItem: {
-    padding: 14,
-    marginBottom: 8,
-  },
-  vagaMainRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 10,
-  },
-  companyLogo: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  companyLogoText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FFF',
-    fontFamily: 'DMSans_800ExtraBold',
-  },
-  favoriteBtn: {
-    padding: 4,
-    marginLeft: 8,
-  },
-  vagaInfo: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  vagaTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    fontFamily: 'DMSans_800ExtraBold',
-    color: COLORS.textMain,
-    marginBottom: 2,
-  },
-  vagaCompany: {
-    fontSize: 12,
-    fontFamily: 'DMSans_500Medium',
-    color: COLORS.textSecondary,
-    marginBottom: 2,
-  },
-  vagaLocation: {
-    fontSize: 11,
-    fontFamily: 'DMSans_400Regular',
-    color: COLORS.textSecondary,
-    marginBottom: 8,
-  },
-  vagaTags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  vagaFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-  },
-  vagaTime: {
-    fontSize: 11,
-    fontFamily: 'DMSans_500Medium',
-    color: COLORS.textSecondary,
-  },
-  emptyStateContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 32,
-    marginTop: 40,
-  },
-  emptyStateTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: COLORS.textMain,
-    marginBottom: 8,
-  },
-  emptyStateDesc: {
-    fontSize: 14,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
+  list: { paddingHorizontal: 20, paddingBottom: 48, gap: 12 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  filterBtn: { height: 48, minWidth: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  filterCount: { fontSize: 14, fontFamily: 'DMSans_700Bold' },
+  filterPanel: { borderRadius: 16, padding: 16, paddingBottom: 8, marginBottom: 12 },
+  filterLabel: { fontSize: 13, fontFamily: 'DMSans_600SemiBold', marginBottom: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap' },
+  clear: { fontSize: 14, fontFamily: 'DMSans_600SemiBold', paddingVertical: 8 },
+  segmented: { flexDirection: 'row', borderRadius: 10, padding: 2, marginBottom: 12 },
+  segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  segmentActive: { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  segmentText: { fontSize: 14, fontFamily: 'DMSans_500Medium' },
+  segmentTextActive: { fontFamily: 'DMSans_700Bold' },
+  counter: { fontSize: 13, fontFamily: 'DMSans_400Regular', marginBottom: 12 },
+  item: { borderRadius: 16, padding: 16 },
+  itemTop: { flexDirection: 'row', gap: 12 },
+  itemTitle: { fontSize: 16, lineHeight: 21, fontFamily: 'DMSans_700Bold', marginBottom: 4 },
+  itemMeta: { fontSize: 14, lineHeight: 19, fontFamily: 'DMSans_400Regular' },
+  itemBottom: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 12 },
+  itemTime: { fontSize: 12, fontFamily: 'DMSans_400Regular', marginLeft: 'auto' },
+  badge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
+  badgeText: { fontSize: 12, fontFamily: 'DMSans_600SemiBold' },
+  empty: { borderRadius: 16, padding: 24, alignItems: 'center', gap: 6 },
+  emptyTitle: { fontSize: 16, fontFamily: 'DMSans_700Bold' },
+  emptyText: { fontSize: 14, fontFamily: 'DMSans_400Regular', textAlign: 'center' },
 });

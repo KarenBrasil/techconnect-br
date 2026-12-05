@@ -4,26 +4,26 @@ import { useTheme } from '../../src/theme/ThemeContext';
 
 const styles = StyleSheet.create({
   tag: {
-    borderRadius: 100,
-    paddingHorizontal: 9,
+    borderRadius: 6,
+    paddingHorizontal: 8,
     paddingVertical: 3,
     alignSelf: 'flex-start',
   },
   tagText: {
-    fontSize: 10.5,
-    fontWeight: '700',
+    fontSize: 12,
+    fontFamily: 'DMSans_600SemiBold',
   },
   chip: {
     borderRadius: 100,
-    borderWidth: 1.5,
+    borderWidth: 1,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 7,
     marginRight: 8,
     marginBottom: 8,
   },
   chipText: {
-    fontSize: 12.5,
-    fontWeight: '600',
+    fontSize: 14,
+    fontFamily: 'DMSans_500Medium',
   },
   chipActiveText: {
     fontWeight: '700',
@@ -48,8 +48,8 @@ export const Tag = ({
   // Adapt tag colors for dark mode
   const getTagColors = () => {
     if (variant === 'green') return { bg: isDark ? 'rgba(30, 94, 6, 0.2)' : '#EDFBE3', text: isDark ? '#4ADE80' : '#1E5E06' };
-    if (variant === 'purple') return { bg: isDark ? 'rgba(124, 58, 237, 0.2)' : '#EDE9FE', text: isDark ? '#A78BFA' : '#7C3AED' };
-    return { bg: isDark ? 'rgba(85, 85, 102, 0.2)' : '#F0F0F5', text: isDark ? '#94A3B8' : '#555566' };
+    if (variant === 'purple') return { bg: themeColors.primaryLight, text: themeColors.brandText };
+    return { bg: themeColors.fill, text: themeColors.textSecondary };
   };
   
   const colors = getTagColors();
@@ -75,16 +75,16 @@ export const FilterChip = ({
   <TouchableOpacity
     style={[
       styles.chip,
-      { backgroundColor: colors.surface, borderColor: colors.border },
+      { backgroundColor: colors.cardBackground, borderColor: colors.border },
       active && {
-        backgroundColor: colors.primary,
-        borderColor: colors.primary,
+        backgroundColor: colors.textPrimary,
+        borderColor: colors.textPrimary,
       },
     ]}
     onPress={onPress}
     activeOpacity={0.7}
   >
-    <Text style={[styles.chipText, { color: active ? colors.primaryDark : colors.textSecondary }, active && styles.chipActiveText]}>
+    <Text style={[styles.chipText, { color: active ? colors.background : colors.textPrimary }, active && styles.chipActiveText]}>
       {label}
     </Text>
   </TouchableOpacity>

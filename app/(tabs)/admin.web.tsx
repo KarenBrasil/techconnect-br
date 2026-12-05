@@ -1,815 +1,396 @@
-import React, { useState, useEffect } from "react";
-import {
-  RadialBarChart, RadialBar, ResponsiveContainer,
-  RadarChart, Radar, PolarGrid, PolarAngleAxis,
-  BarChart, Bar, XAxis, YAxis, Tooltip, Cell,
-  PieChart, Pie
-} from "recharts";
-import { collection, query, limit, orderBy, onSnapshot, doc, deleteDoc } from 'firebase/firestore';
-import { db } from '../../src/services/firebaseConfig';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
+import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { collection, query, orderBy, limit, onSnapshot, doc, deleteDoc, updateDoc } from 'firebase/firestore';
+import { db } from '../../src/services/firebaseConfig';
+import { PERGUNTAS, LINK_AVALIACAO, Pergunta } from '../../src/services/avaliacao';
+import { useTheme } from '../../src/theme/ThemeContext';
+import { useIsDesktop } from '../../hooks/useLayout';
 
-/* ── Design tokens (TechConnect system) ───────────────────── */
-const T = {
-  green:      "#7AE04A",
-  greenDark:  "#2B6010",
-  greenBg:    "#EDFBE3",
-  purple:     "#7C3AED",
-  purpleBg:   "#EDE9FE",
-  bg:         "#F4F4F7",
-  surface:    "#FFFFFF",
-  text:       "#111111",
-  sub:        "#7A7A8A",
-  border:     "#E8E8EE",
-  font:       "'DM Sans', 'Segoe UI', sans-serif",
+// Painel admin (versão web). Lê em tempo real: acessos, cadastros, vagas exclusivas e avaliações.
+type Aba = 'resumo' | 'avaliacoes' | 'vagas' | 'usuarios';
+
+const paraData = (v: any): Date | null => {
+  if (!v) return null;
+  if (typeof v?.toDate === 'function') return v.toDate();
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? null : d;
 };
-
-const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: ${T.font}; background: ${T.bg}; }
-
-.admin-shell {
-  width: 100%;
-  max-width: 480px;
-  min-height: 100vh;
-  background: ${T.bg};
-  font-family: ${T.font};
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-bottom: 100px;
-  scrollbar-width: none;
-  margin: 0 auto;
-}
-.admin-shell::-webkit-scrollbar { display: none; }
-
-/* Header */
-.adm-header {
-  background: ${T.surface};
-  padding: 52px 20px 16px;
-  border-bottom: 1px solid ${T.border};
-}
-.adm-header-row {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 14px;
-}
-.adm-title {
-  font-size: 20px; font-weight: 800; color: ${T.text};
-}
-.adm-badge {
-  background: ${T.purpleBg}; color: ${T.purple};
-  font-size: 11px; font-weight: 700; padding: 4px 10px;
-  border-radius: 100px; letter-spacing: .02em;
-}
-
-/* Tabs */
-.adm-tabs {
-  display: flex; background: #EDEDF2; border-radius: 12px;
-  padding: 3px; gap: 3px;
-}
-.adm-tab {
-  flex: 1; text-align: center; padding: 9px 0;
-  border-radius: 9px; font-size: 12px; font-weight: 700;
-  color: ${T.sub}; cursor: pointer; transition: all .18s;
-  font-family: ${T.font};
-}
-.adm-tab.on {
-  background: ${T.surface}; color: ${T.purple};
-  box-shadow: 0 1px 4px rgba(0,0,0,.08);
-}
-
-/* Sections */
-.adm-section { padding: 18px 20px 0; }
-.adm-section-title {
-  font-size: 15px; font-weight: 800; color: ${T.text};
-  margin-bottom: 12px; display: flex; align-items: center;
-  justify-content: space-between;
-}
-.adm-section-title span {
-  font-size: 11.5px; font-weight: 600; color: ${T.green};
-  cursor: pointer;
-}
-
-/* Cards */
-.card {
-  background: ${T.surface}; border-radius: 18px;
-  box-shadow: 0 2px 12px rgba(0,0,0,.06);
-  padding: 16px; margin-bottom: 12px;
-}
-
-/* KPI row */
-.kpi-row { display: flex; gap: 10px; margin-bottom: 12px; }
-.kpi-card {
-  flex: 1; background: ${T.surface}; border-radius: 16px;
-  padding: 14px 12px;
-  box-shadow: 0 2px 12px rgba(0,0,0,.06);
-}
-.kpi-label {
-  font-size: 10.5px; font-weight: 600; color: ${T.sub};
-  letter-spacing: .04em; text-transform: uppercase; margin-bottom: 6px;
-}
-.kpi-value {
-  font-size: 28px; font-weight: 800; color: ${T.text};
-  line-height: 1; margin-bottom: 4px;
-}
-.kpi-sub {
-  font-size: 10.5px; color: ${T.sub};
-}
-.kpi-icon {
-  width: 32px; height: 32px; border-radius: 10px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 15px; margin-bottom: 8px;
-}
-
-/* NPS Card */
-.nps-card {
-  background: linear-gradient(135deg, #0F0F18 0%, #1A0A3A 100%);
-  border-radius: 18px; padding: 18px;
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 12px;
-  box-shadow: 0 4px 20px rgba(124,58,237,.2);
-}
-.nps-left {}
-.nps-label {
-  font-size: 10.5px; font-weight: 600; color: rgba(255,255,255,.45);
-  letter-spacing: .06em; text-transform: uppercase; margin-bottom: 4px;
-}
-.nps-value {
-  font-size: 52px; font-weight: 800; color: ${T.green};
-  line-height: 1; letter-spacing: -2px;
-}
-.nps-desc {
-  font-size: 10.5px; color: rgba(255,255,255,.35); margin-top: 4px;
-}
-.nps-ring {
-  width: 80px; height: 80px; position: relative;
-  display: flex; align-items: center; justify-content: center;
-}
-.nps-ring-label {
-  position: absolute; font-size: 10px; font-weight: 700;
-  color: rgba(255,255,255,.6); text-align: center; line-height: 1.2;
-}
-
-/* Metric rows */
-.metric-item {
-  display: flex; flex-direction: column; gap: 6px;
-  padding: 10px 0; border-bottom: 1px solid ${T.border};
-}
-.metric-item:last-child { border-bottom: none; }
-.metric-header {
-  display: flex; align-items: center; justify-content: space-between;
-}
-.metric-name { font-size: 12.5px; font-weight: 600; color: ${T.text}; }
-.metric-score {
-  font-size: 13px; font-weight: 800; color: ${T.text};
-}
-.metric-bar-bg {
-  height: 6px; background: #F0F0F5; border-radius: 3px; overflow: hidden;
-}
-.metric-bar-fill {
-  height: 100%; border-radius: 3px;
-  transition: width .6s ease;
-}
-
-/* Feedback card */
-.feedback-card {
-  background: ${T.surface}; border-radius: 16px;
-  padding: 14px; margin-bottom: 10px;
-  box-shadow: 0 2px 10px rgba(0,0,0,.05);
-  border-left: 3px solid ${T.green};
-}
-.feedback-quote {
-  font-size: 13px; font-weight: 500; color: ${T.text};
-  line-height: 1.55; margin-bottom: 8px;
-  font-style: italic;
-}
-.feedback-meta {
-  font-size: 10.5px; color: ${T.sub};
-}
-
-/* User table */
-.user-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 11px 0; border-bottom: 1px solid ${T.border};
-}
-.user-row:last-child { border-bottom: none; }
-.user-av {
-  width: 36px; height: 36px; border-radius: 50%;
-  background: linear-gradient(135deg, ${T.green}, #3DC43D);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: 800; color: ${T.greenDark};
-  flex-shrink: 0;
-}
-.user-av-p {
-  background: linear-gradient(135deg, ${T.purple}, #5B21B6);
-  color: #fff;
-}
-.user-name { font-size: 13px; font-weight: 700; color: ${T.text}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
-.user-email { font-size: 11px; color: ${T.sub}; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
-.user-badge {
-  margin-left: auto; font-size: 10px; font-weight: 700;
-  padding: 3px 9px; border-radius: 100px;
-}
-.user-badge-admin { background: ${T.purpleBg}; color: ${T.purple}; }
-.user-badge-user { background: ${T.greenBg}; color: ${T.greenDark}; }
-
-/* Tooltip custom */
-.custom-tooltip {
-  background: ${T.surface}; border-radius: 10px;
-  padding: 8px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.1);
-  font-family: ${T.font}; font-size: 12px; font-weight: 600;
-  color: ${T.text}; border: 1px solid ${T.border};
-}
-`;
-
-/* ── Custom Tooltip ───────────────────────────────────────── */
-const CustomTooltip = ({ active, payload }: any) => {
-  if (active && payload?.length) {
-    return (
-      <div className="custom-tooltip">
-        {payload[0].value.toFixed(1)} / 5
-      </div>
-    );
-  }
-  return null;
+const diaISO = (offset: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - offset);
+  return d.toISOString().slice(0, 10);
 };
+const rotuloDia = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+const pct = (n: number, t: number) => (t ? Math.round((n / t) * 100) : 0);
 
-/* ── NPS Ring using SVG ───────────────────────────────────── */
-function NpsRing({ value }: { value: number }) {
-  const r = 34;
-  const circ = 2 * Math.PI * r;
-  // If value is -100 to 100, normalize it to 0-1 for the ring length
-  const pct = Math.max(0, (value + 100) / 200); 
-  const dash = circ * pct;
-  return (
-    <div className="nps-ring">
-      <svg width="80" height="80" viewBox="0 0 80 80">
-        <circle cx="40" cy="40" r={r} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="6"/>
-        <circle
-          cx="40" cy="40" r={r} fill="none"
-          stroke="#7AE04A" strokeWidth="6"
-          strokeDasharray={`${dash} ${circ}`}
-          strokeLinecap="round"
-          transform="rotate(-90 40 40)"
-        />
-        <circle
-          cx="40" cy="40" r={r} fill="none"
-          stroke="#7C3AED" strokeWidth="6"
-          strokeDasharray={`${circ * .15} ${circ}`}
-          strokeLinecap="round"
-          transform={`rotate(${-90 + pct * 360} 40 40)`}
-          opacity=".6"
-        />
-      </svg>
-      <div className="nps-ring-label">NPS<br/>Score</div>
-    </div>
-  );
-}
-
-/* ── Main component ───────────────────────────────────────── */
-export default function AdminScreenWeb() {
-  const [tab, setTab] = useState("resumo");
+export default function AdminWeb() {
+  const { colors, isDark } = useTheme();
+  const isDesktop = useIsDesktop();
+  const [aba, setAba] = useState<Aba>('resumo');
   const [usuarios, setUsuarios] = useState<any[]>([]);
   const [vagas, setVagas] = useState<any[]>([]);
-  const [acessos, setAcessos] = useState<{ total: number; dias: Record<string, number> }>({ total: 0, dias: {} });
   const [avaliacoes, setAvaliacoes] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [acessos, setAcessos] = useState<{ total: number; dias: Record<string, number> }>({ total: 0, dias: {} });
+  const [visitasAval, setVisitasAval] = useState(0);
+  const [carregando, setCarregando] = useState(true);
+  const [copiado, setCopiado] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-
-    const qUsers = query(collection(db, 'users'), orderBy('criadoEm', 'desc'), limit(100));
-    const qAvaliacoes = query(collection(db, 'avaliacoes'), orderBy('criadoEm', 'desc'));
-
-    let usersLoaded = false;
-    let avLoaded = false;
-
-    const checkLoading = () => {
-      if (usersLoaded && avLoaded) setLoading(false);
-    };
-
-    const unsubUsers = onSnapshot(qUsers, (snap) => {
-      setUsuarios(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      usersLoaded = true;
-      checkLoading();
-    }, (error) => {
-      console.error("Erro users:", error);
-      usersLoaded = true;
-      checkLoading();
-    });
-
-    const unsubAv = onSnapshot(qAvaliacoes, (snap) => {
-      setAvaliacoes(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      avLoaded = true;
-      checkLoading();
-    }, (error) => {
-      console.error("Erro avaliacoes:", error);
-      avLoaded = true;
-      checkLoading();
-    });
-
-    const unsubVagas = onSnapshot(
-      query(collection(db, 'vagas'), orderBy('criadoEm', 'desc')),
-      (snap) => setVagas(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-      (error) => console.error("Erro vagas:", error)
-    );
-
-    const unsubAcessos = onSnapshot(
-      doc(db, 'metricas', 'acessos'),
-      (snap) => {
-        const d: any = snap.data() || {};
+    const unsubs = [
+      onSnapshot(query(collection(db, 'users'), orderBy('criadoEm', 'desc'), limit(500)),
+        (s) => { setUsuarios(s.docs.map((d) => ({ id: d.id, ...d.data() }))); setCarregando(false); },
+        (e) => { console.error('users', e); setCarregando(false); }),
+      onSnapshot(collection(db, 'avaliacoes'), (s) => setAvaliacoes(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => console.error('avaliacoes', e)),
+      onSnapshot(collection(db, 'vagas'), (s) => setVagas(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => console.error('vagas', e)),
+      onSnapshot(doc(db, 'metricas', 'acessos'), (s) => {
+        const d: any = s.data() || {};
         setAcessos({ total: d.total || 0, dias: d.dias || {} });
-      },
-      (error) => console.error("Erro acessos:", error)
-    );
-
-    return () => {
-      unsubUsers();
-      unsubAv();
-      unsubVagas();
-      unsubAcessos();
-    };
+      }, (e) => console.error('acessos', e)),
+      onSnapshot(doc(db, 'avaliacoes_stats', 'metrics'), (s) => setVisitasAval((s.data() as any)?.visits || 0), () => {}),
+    ];
+    return () => unsubs.forEach((u) => u());
   }, []);
 
-  // Process data
-  let validSurveys = avaliacoes.filter(a => a.status === 'completed' || a.respostas);
-  const totalSurveys = validSurveys.length;
-  
-  let designAvg = 0, navAvg = 0, filterAvg = 0, qualityAvg = 0, fluxoAvg = 0, resolucaoAvg = 0;
-  let promoters = 0, detractors = 0, npsTotal = 0;
-  let writtenFeedbacks: any[] = [];
-
-  validSurveys.forEach(s => {
-    const r = s.respostas || {};
-    
-    // Calcula notas das questões que usam scale (0 a 4 => 1 a 5)
-    if (r[2]?.scale !== undefined) designAvg += r[2].scale + 1;
-    if (r[3]?.scale !== undefined) navAvg += r[3].scale + 1;
-    if (r[4]?.scale !== undefined) filterAvg += r[4].scale + 1;
-    if (r[5]?.scale !== undefined) qualityAvg += r[5].scale + 1;
-    if (r[7]?.scale !== undefined) fluxoAvg += r[7].scale + 1;
-    if (r[9]?.scale !== undefined) resolucaoAvg += r[9].scale + 1;
-
-    // NPS Q10
-    if (r[10]?.score !== undefined) {
-      npsTotal++;
-      if (r[10].score >= 9) promoters++;
-      else if (r[10].score <= 6) detractors++;
-    }
-
-    // Coletar textos abertos (open) de qualquer questão
-    const allOpenTexts = [
-      r[10]?.open, r[9]?.open, r[7]?.open, r[5]?.open, r[4]?.open, r[3]?.open, r[2]?.open
-    ].filter(txt => txt && txt.trim().length > 3);
-    
-    if (allOpenTexts.length > 0) {
-      // Pega o texto mais longo da pesquisa para exibir como destaque
-      const bestText = allOpenTexts.sort((a, b) => b.length - a.length)[0];
-      const date = s.criadoEm ? new Date(s.criadoEm).toLocaleDateString() : "Recente";
-      writtenFeedbacks.push({ text: bestText, time: date });
-    }
-  });
-
-  const divisor = totalSurveys || 1;
-  const metrics = [
-    { name: "Design e Visual",         score: designAvg / divisor, color: "#7C3AED" },
-    { name: "Navegação e Usabilidade", score: navAvg / divisor, color: "#7AE04A" },
-    { name: "Filtros e Busca",         score: filterAvg / divisor, color: "#06B6D4" },
-    { name: "Qualidade das Vagas",     score: qualityAvg / divisor, color: "#F59E0B" },
-    { name: "Fluxo de Candidatura",    score: fluxoAvg / divisor, color: "#EF4444" },
-    { name: "Resolução de Problemas",  score: resolucaoAvg / divisor, color: "#EC4899" },
-  ];
-
-  const semAvaliacoes = totalSurveys === 0;
-  const avgScore = semAvaliacoes ? "—" : (metrics.reduce((a, m) => a + m.score, 0) / metrics.length).toFixed(1);
-
-  // Calcula NPS Final (-100 a 100)
-  const npsScore = npsTotal > 0 ? Math.round(((promoters - detractors) / npsTotal) * 100) : 0;
-
-  const radarData = metrics.map(m => ({
-    subject: m.name.split(" ")[0],
-    value: (m.score / 5) * 100,
-    fullMark: 100,
-  }));
-
-  const barData = metrics.map(m => ({
-    name: m.name.split(" e ")[0].split(" ")[0],
-    score: m.score,
-    color: m.color,
-  }));
-
-  // ── Resumo: acessos, cadastros e vagas ──
-  const diaISO = (offset: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() - offset);
-    return d.toISOString().slice(0, 10);
-  };
+  // ── Números do resumo ──
+  const seteDias = Date.now() - 7 * 864e5;
+  const recente = (v: any) => (paraData(v)?.getTime() || 0) >= seteDias;
   const acessosHoje = acessos.dias[diaISO(0)] || 0;
   const acessos7d = [0, 1, 2, 3, 4, 5, 6].reduce((t, o) => t + (acessos.dias[diaISO(o)] || 0), 0);
-  const acessosGrafico = Array.from({ length: 14 }, (_, i) => {
-    const iso = diaISO(13 - i);
-    return { name: iso.slice(8, 10) + "/" + iso.slice(5, 7), acessos: acessos.dias[iso] || 0 };
+  const serie30 = Array.from({ length: 30 }, (_, i) => {
+    const iso = diaISO(29 - i);
+    const cad = usuarios.filter((u) => paraData(u.criadoEm)?.toISOString().slice(0, 10) === iso).length;
+    return { dia: rotuloDia(iso), acessos: acessos.dias[iso] || 0, cadastros: cad };
   });
-  const seteDiasAtras = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const recente = (iso?: string) => !!iso && new Date(iso).getTime() >= seteDiasAtras;
-  const cadastros7d = usuarios.filter(u => recente(u.criadoEm)).length;
-  const vagas7d = vagas.filter(v => recente(v.criadoEm)).length;
-  const avaliacoesConcluidas = avaliacoes.filter(a => a.status === 'completed').length;
+  const vagasAbertas = vagas.filter((v) => v.status !== 'encerrada').length;
+  const concluidas = avaliacoes.filter((a) => a.status === 'completed');
+  const iniciadas = avaliacoes.length;
 
-  const excluirVaga = async (id: string, titulo: string) => {
-    if (!window.confirm(`Excluir a vaga "${titulo}"? Isso não pode ser desfeito.`)) return;
+  // ── Análise das avaliações ──
+  const analise = useMemo(() => {
+    const comResposta = avaliacoes.filter((a) => a.respostas && Object.keys(a.respostas).length);
+    const porPergunta = PERGUNTAS.map((q) => {
+      const resp = comResposta.map((a) => a.respostas[q.id]).filter((r) => r !== undefined && r !== null);
+      const comentarios = resp.map((r: any) => (r?.openText || r?.open || '').trim()).filter((t: string) => t.length > 2);
+      if (q.type === 'single') {
+        const cont = (q.options || []).map((_, i) => resp.filter((r) => r === i).length);
+        return { q, n: resp.length, cont, comentarios };
+      }
+      if (q.type === 'scale+reason') {
+        const notas = resp.filter((r: any) => typeof r?.scale === 'number').map((r: any) => r.scale + 1);
+        const dist = [1, 2, 3, 4, 5].map((n) => notas.filter((x) => x === n).length);
+        const motivos = (q.reasons || []).map((txt, i) => ({ txt, n: resp.filter((r: any) => r?.reasons?.includes(i)).length }))
+          .filter((m) => m.n > 0).sort((a, b) => b.n - a.n);
+        const media = notas.length ? notas.reduce((a, b) => a + b, 0) / notas.length : 0;
+        return { q, n: notas.length, dist, motivos, media, comentarios };
+      }
+      const notas = resp.filter((r: any) => typeof r?.score === 'number').map((r: any) => r.score);
+      const prom = notas.filter((x) => x >= 9).length;
+      const detr = notas.filter((x) => x <= 6).length;
+      const dist = Array.from({ length: 11 }, (_, n) => notas.filter((x) => x === n).length);
+      return { q, n: notas.length, prom, detr, neutros: notas.length - prom - detr, dist, nps: notas.length ? Math.round(((prom - detr) / notas.length) * 100) : null, comentarios };
+    });
+    return { porPergunta, total: comResposta.length };
+  }, [avaliacoes]);
+
+  const notasPorTema = analise.porPergunta
+    .filter((p: any) => p.q.metrica && p.n > 0)
+    .map((p: any) => ({ tema: p.q.metrica, media: Number(p.media.toFixed(1)), n: p.n }));
+  const npsInfo: any = analise.porPergunta.find((p) => p.q.type === 'nps');
+  const mediaGeral = notasPorTema.length ? (notasPorTema.reduce((a, b) => a + b.media, 0) / notasPorTema.length).toFixed(1) : '—';
+  const todosComentarios = analise.porPergunta.flatMap((p) => p.comentarios.map((c: string) => ({ tema: p.q.tag, texto: c })));
+
+  // ── Ações ──
+  const copiarLink = async () => {
     try {
-      await deleteDoc(doc(db, 'vagas', id));
-    } catch (e: any) {
-      window.alert('Não foi possível excluir: ' + (e?.message || e));
+      await navigator.clipboard.writeText(LINK_AVALIACAO);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      window.prompt('Copie o link:', LINK_AVALIACAO);
     }
   };
+  const excluirVaga = async (id: string, titulo: string) => {
+    if (!window.confirm(`Excluir a vaga "${titulo}"? Isso não pode ser desfeito.`)) return;
+    try { await deleteDoc(doc(db, 'vagas', id)); } catch (e: any) { window.alert('Não foi possível excluir: ' + (e?.message || e)); }
+  };
+  const alternarStatus = async (v: any) => {
+    try { await updateDoc(doc(db, 'vagas', v.id), { status: v.status === 'encerrada' ? 'aberta' : 'encerrada', atualizadoEm: new Date().toISOString() }); }
+    catch (e: any) { window.alert('Não foi possível alterar: ' + (e?.message || e)); }
+  };
 
-  const users = usuarios.map((u, i) => {
-    const nomeExibido = u.nome || u.email?.split('@')[0] || "Usuário";
-    return {
-      initials: nomeExibido.substring(0, 2).toUpperCase(),
-      name: nomeExibido,
-      email: u.email || "",
-      criadoEm: u.criadoEm ? new Date(u.criadoEm).toLocaleDateString('pt-BR') : "",
-      role: (u.email || "").toLowerCase() === 'ass.karenm@gmail.com' ? "admin" : "user",
-      variant: i % 2 === 0 ? "p" : ""
-    };
-  });
+  // ── Estilos ──
+  const c = colors;
+  const verde = '#7AE04A';
+  const css = `
+    .adm { font-family: 'DMSans_400Regular', 'DM Sans', -apple-system, 'Segoe UI', sans-serif; color: ${c.textPrimary}; padding: ${isDesktop ? '40px 0 64px' : '16px 20px 64px'}; }
+    .adm h1 { font-family: 'DMSans_700Bold', 'DM Sans', sans-serif; font-size: ${isDesktop ? 36 : 30}px; letter-spacing: -0.6px; margin: 0 0 4px; }
+    .adm .lead { color: ${c.textSecondary}; font-size: 15px; margin: 0 0 20px; }
+    .adm .seg { display: inline-flex; background: ${c.fill}; border-radius: 10px; padding: 2px; margin-bottom: 24px; max-width: 100%; overflow-x: auto; }
+    .adm .seg button { border: 0; background: transparent; color: ${c.textPrimary}; font: 500 14px 'DMSans_500Medium', 'DM Sans', sans-serif; padding: 8px 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+    .adm .seg button.on { background: ${c.cardBackground}; font-family: 'DMSans_700Bold', 'DM Sans', sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .adm .grid { display: grid; gap: 12px; grid-template-columns: repeat(${isDesktop ? 4 : 2}, minmax(0, 1fr)); margin-bottom: 12px; }
+    .adm .grid2 { display: grid; gap: 12px; grid-template-columns: ${isDesktop ? '1fr 1fr' : '1fr'}; margin-bottom: 12px; }
+    .adm .card { background: ${c.cardBackground}; border-radius: 16px; padding: 18px; ${isDark ? '' : 'box-shadow: 0 1px 3px rgba(0,0,0,.05);'} margin-bottom: 12px; min-width: 0; }
+    .adm .grid > .card, .adm .grid2 > .card { margin-bottom: 0; }
+    .adm .kpi-l { font-size: 13px; color: ${c.textSecondary}; font-family: 'DMSans_500Medium', sans-serif; }
+    .adm .kpi-v { font-size: 30px; font-family: 'DMSans_700Bold', sans-serif; letter-spacing: -0.5px; margin: 4px 0 2px; }
+    .adm .kpi-s { font-size: 12px; color: ${c.textTertiary}; }
+    .adm h2 { font-family: 'DMSans_700Bold', sans-serif; font-size: 20px; letter-spacing: -0.3px; margin: 28px 0 12px; }
+    .adm h3 { font-family: 'DMSans_700Bold', sans-serif; font-size: 15px; margin: 0 0 4px; }
+    .adm .sub { font-size: 13px; color: ${c.textSecondary}; margin: 0 0 14px; }
+    .adm .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid ${c.separator}; }
+    .adm .row:first-child { border-top: 0; }
+    .adm .bar { height: 8px; background: ${c.fill}; border-radius: 4px; overflow: hidden; }
+    .adm .bar > div { height: 100%; border-radius: 4px; background: ${verde}; }
+    .adm .opt { display: grid; grid-template-columns: minmax(0, 1fr) 120px 44px; gap: 12px; align-items: center; font-size: 14px; padding: 6px 0; }
+    .adm .opt .n { text-align: right; color: ${c.textSecondary}; font-variant-numeric: tabular-nums; }
+    .adm .pill { font-size: 12px; font-family: 'DMSans_600SemiBold', sans-serif; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+    .adm .btn { border: 0; border-radius: 8px; padding: 7px 12px; font: 600 13px 'DMSans_600SemiBold', sans-serif; cursor: pointer; background: ${c.fill}; color: ${c.textPrimary}; }
+    .adm .btn.danger { color: ${c.danger}; }
+    .adm .btn.primary { background: ${c.textPrimary}; color: ${c.background}; }
+    .adm .quote { font-size: 14px; line-height: 1.5; padding: 12px 0; border-top: 1px solid ${c.separator}; }
+    .adm .quote:first-child { border-top: 0; }
+    .adm .tag { font-size: 11px; letter-spacing: .5px; color: ${c.brandText}; font-family: 'DMSans_700Bold', sans-serif; }
+    .adm .empty { color: ${c.textSecondary}; font-size: 14px; padding: 8px 0; }
+    .adm .link { font-family: ui-monospace, Consolas, monospace; font-size: 14px; background: ${c.fill}; padding: 10px 12px; border-radius: 8px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  `;
+  const eixo = { fontSize: 11, fill: c.textSecondary };
+  const tooltip = { contentStyle: { background: c.cardBackground, border: `1px solid ${c.border}`, borderRadius: 8, fontSize: 13, color: c.textPrimary }, cursor: { fill: c.fill } };
 
-  if (loading) {
+  if (carregando) {
+    return <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}><ActivityIndicator color={c.textSecondary} /></div>;
+  }
+
+  const Kpi = ({ l, v, s, onClick }: { l: string; v: React.ReactNode; s?: string; onClick?: () => void }) => (
+    <div className="card" onClick={onClick} style={onClick ? { cursor: 'pointer' } : undefined}>
+      <div className="kpi-l">{l}</div>
+      <div className="kpi-v">{v}</div>
+      {s && <div className="kpi-s">{s}</div>}
+    </div>
+  );
+
+  const Barra = ({ rotulo, n, total }: { rotulo: string; n: number; total: number }) => (
+    <div className="opt">
+      <div>{rotulo}</div>
+      <div className="bar"><div style={{ width: `${pct(n, total)}%` }} /></div>
+      <div className="n">{pct(n, total)}%</div>
+    </div>
+  );
+
+  const DetalhePergunta = ({ p }: { p: any }) => {
+    const q: Pergunta = p.q;
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: T.bg }}>
-        <ActivityIndicator size="large" color={T.purple} />
+      <div className="card">
+        <div className="tag">{q.tag}</div>
+        <h3 style={{ marginTop: 4 }}>{q.title}</h3>
+        <p className="sub">{p.n} resposta{p.n === 1 ? '' : 's'}{q.type === 'scale+reason' && p.n ? ` · média ${p.media.toFixed(1)} de 5` : ''}{q.type === 'nps' && p.nps !== null ? ` · NPS ${p.nps}` : ''}</p>
+        {p.n === 0 && <div className="empty">Ainda sem respostas.</div>}
+        {p.n > 0 && q.type === 'single' && q.options!.map((o, i) => <Barra key={i} rotulo={o.label} n={p.cont[i]} total={p.n} />)}
+        {p.n > 0 && q.type === 'scale+reason' && (
+          <>
+            {[5, 4, 3, 2, 1].map((nota) => <Barra key={nota} rotulo={`${nota} · ${q.scaleLabel![nota - 1]}`} n={p.dist[nota - 1]} total={p.n} />)}
+            {p.motivos.length > 0 && (
+              <>
+                <div className="kpi-l" style={{ margin: '14px 0 4px' }}>Motivos mais citados</div>
+                {p.motivos.slice(0, 5).map((m: any) => <Barra key={m.txt} rotulo={m.txt} n={m.n} total={p.n} />)}
+              </>
+            )}
+          </>
+        )}
+        {p.n > 0 && q.type === 'nps' && (
+          <ResponsiveContainer width="100%" height={140}>
+            <BarChart data={p.dist.map((n: number, i: number) => ({ nota: String(i), n, cor: i <= 6 ? c.danger : i <= 8 ? c.warning : c.success }))}>
+              <XAxis dataKey="nota" tick={eixo} axisLine={false} tickLine={false} />
+              <YAxis allowDecimals={false} tick={eixo} axisLine={false} tickLine={false} width={24} />
+              <Tooltip {...tooltip} formatter={(v: any) => [v, 'pessoas']} />
+              <Bar dataKey="n" radius={[4, 4, 0, 0]} fill={verde} />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+        {p.comentarios.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <div className="kpi-l" style={{ marginBottom: 4 }}>Comentários ({p.comentarios.length})</div>
+            {p.comentarios.slice(0, 4).map((t: string, i: number) => <div key={i} className="quote">“{t}”</div>)}
+          </div>
+        )}
       </div>
     );
-  }
+  };
 
   return (
     <>
-      <style>{CSS}</style>
-      <div className="admin-shell">
+      <style>{css}</style>
+      <div className="adm">
+        <h1>Painel admin</h1>
+        <p className="lead">Acessos, cadastros, vagas exclusivas e avaliações, atualizados em tempo real.</p>
 
-        {/* Header */}
-        <div className="adm-header">
-          <div className="adm-header-row">
-            <div className="adm-title">Analytics & Admin</div>
-            <div className="adm-badge">🔒 Admin</div>
-          </div>
-          <div className="adm-tabs">
-            <div
-              className={`adm-tab ${tab === "resumo" ? "on" : ""}`}
-              onClick={() => setTab("resumo")}
-            >
-              Resumo
-            </div>
-            <div
-              className={`adm-tab ${tab === "feedback" ? "on" : ""}`}
-              onClick={() => setTab("feedback")}
-            >
-              Feedbacks
-            </div>
-            <div
-              className={`adm-tab ${tab === "users" ? "on" : ""}`}
-              onClick={() => setTab("users")}
-            >
-              Usuários
-            </div>
-          </div>
+        <div className="seg">
+          {([['resumo', 'Resumo'], ['avaliacoes', `Avaliações (${concluidas.length})`], ['vagas', `Vagas (${vagas.length})`], ['usuarios', `Usuários (${usuarios.length})`]] as [Aba, string][]).map(([k, l]) => (
+            <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{l}</button>
+          ))}
         </div>
 
-        {/* ── TAB: RESUMO ── */}
-        {tab === "resumo" && (
+        {aba === 'resumo' && (
           <>
-            <div className="adm-section">
-              <div className="adm-section-title">Acessos</div>
-              <div className="kpi-row">
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: T.greenBg }}>👀</div>
-                  <div className="kpi-label">Hoje</div>
-                  <div className="kpi-value">{acessosHoje}</div>
-                  <div className="kpi-sub">acessos</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: T.purpleBg }}>📈</div>
-                  <div className="kpi-label">7 dias</div>
-                  <div className="kpi-value" style={{ color: T.purple }}>{acessos7d}</div>
-                  <div className="kpi-sub">acessos</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: "#FEF3C7" }}>🌐</div>
-                  <div className="kpi-label">Total</div>
-                  <div className="kpi-value" style={{ color: "#D97706" }}>{acessos.total}</div>
-                  <div className="kpi-sub">desde o início</div>
-                </div>
-              </div>
-              <div className="card" style={{ padding: "16px 8px 8px" }}>
-                <ResponsiveContainer width="100%" height={160}>
-                  <BarChart data={acessosGrafico}>
-                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: T.sub }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: T.sub }} axisLine={false} tickLine={false} width={28} />
-                    <Tooltip cursor={{ fill: 'rgba(0,0,0,.04)' }} />
-                    <Bar dataKey="acessos" fill={T.green} radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+            <div className="grid">
+              <Kpi l="Acessos hoje" v={acessosHoje} s={`${acessos7d} nos últimos 7 dias`} />
+              <Kpi l="Acessos no total" v={acessos.total} s="desde o início" />
+              <Kpi l="Cadastros" v={usuarios.length} s={`+${usuarios.filter((u) => recente(u.criadoEm)).length} em 7 dias`} onClick={() => setAba('usuarios')} />
+              <Kpi l="Vagas exclusivas" v={vagasAbertas} s={`abertas · ${vagas.length - vagasAbertas} encerradas`} onClick={() => setAba('vagas')} />
             </div>
-
-            <div className="adm-section">
-              <div className="adm-section-title">Atividade</div>
-              <div className="kpi-row">
-                <div className="kpi-card" onClick={() => setTab("users")} style={{ cursor: "pointer" }}>
-                  <div className="kpi-icon" style={{ background: T.greenBg }}>👥</div>
-                  <div className="kpi-label">Cadastros</div>
-                  <div className="kpi-value">{usuarios.length}</div>
-                  <div className="kpi-sub">+{cadastros7d} em 7 dias</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: T.purpleBg }}>💼</div>
-                  <div className="kpi-label">Vagas</div>
-                  <div className="kpi-value" style={{ color: T.purple }}>{vagas.length}</div>
-                  <div className="kpi-sub">+{vagas7d} em 7 dias</div>
-                </div>
-                <div className="kpi-card" onClick={() => setTab("feedback")} style={{ cursor: "pointer" }}>
-                  <div className="kpi-icon" style={{ background: "#FEF3C7" }}>📋</div>
-                  <div className="kpi-label">Avaliações</div>
-                  <div className="kpi-value" style={{ color: "#D97706" }}>{avaliacoesConcluidas}</div>
-                  <div className="kpi-sub">{avaliacoes.length} iniciadas</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="adm-section">
-              <div className="adm-section-title">Vagas publicadas</div>
+            <div className="grid2">
               <div className="card">
-                {vagas.length === 0 && (
-                  <div style={{ fontSize: 13, color: T.sub, padding: "8px 0" }}>
-                    Nenhuma vaga publicada ainda. Quando alguém publicar, ela aparece aqui.
-                  </div>
-                )}
-                {vagas.map((v) => (
-                  <div key={v.id} className="user-row">
-                    <div style={{ flex: 1, overflow: 'hidden' }}>
-                      <div className="user-name" style={{ maxWidth: "none" }}>{v.titulo}</div>
-                      <div className="user-email" style={{ maxWidth: "none" }}>
-                        {v.empresa || "—"} · {v.autorEmail || "autor não registrado"} · {v.criadoEm ? new Date(v.criadoEm).toLocaleDateString('pt-BR') : ""}
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => excluirVaga(v.id, v.titulo)}
-                      style={{ border: "none", background: "#FEE2E2", color: "#B91C1C", borderRadius: 8, padding: "6px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer" }}
-                    >
-                      Excluir
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* ── TAB: FEEDBACKS ── */}
-        {tab === "feedback" && (
-          <>
-            {/* KPIs */}
-            <div className="adm-section">
-              <div className="kpi-row">
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: T.greenBg }}>📋</div>
-                  <div className="kpi-label">Pesquisas</div>
-                  <div className="kpi-value">{avaliacoes.length}</div>
-                  <div className="kpi-sub">Iniciadas</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: T.purpleBg }}>⭐</div>
-                  <div className="kpi-label">Média geral</div>
-                  <div className="kpi-value" style={{ color: T.purple }}>{avgScore}</div>
-                  <div className="kpi-sub">de 5.0</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: "#FEF3C7" }}>💬</div>
-                  <div className="kpi-label">Feedbacks</div>
-                  <div className="kpi-value" style={{ color: "#D97706" }}>{writtenFeedbacks.length}</div>
-                  <div className="kpi-sub">Escritos</div>
-                </div>
-              </div>
-            </div>
-
-            {/* NPS */}
-            <div className="adm-section">
-              <div className="adm-section-title">Net Promoter Score</div>
-              <div className="nps-card">
-                <div className="nps-left">
-                  <div className="nps-label">NPS Score</div>
-                  <div className="nps-value">{npsScore}</div>
-                  <div className="nps-desc">Baseado em {npsTotal} avaliações NPS</div>
-                </div>
-                <NpsRing value={npsScore} />
-              </div>
-            </div>
-
-            {/* Radar Chart */}
-            <div className="adm-section">
-              <div className="adm-section-title">Visão Geral</div>
-              <div className="card" style={{ padding: "16px 8px 8px" }}>
+                <h3>Acessos por dia</h3>
+                <p className="sub">Últimos 30 dias</p>
                 <ResponsiveContainer width="100%" height={200}>
-                  <RadarChart data={radarData} margin={{ top: 0, right: 16, bottom: 0, left: 16 }}>
-                    <PolarGrid stroke={T.border} />
-                    <PolarAngleAxis
-                      dataKey="subject"
-                      tick={{ fontSize: 10, fill: T.sub, fontFamily: T.font, fontWeight: 600 }}
-                    />
-                    <Radar
-                      name="Score"
-                      dataKey="value"
-                      stroke={T.purple}
-                      fill={T.purple}
-                      fillOpacity={0.15}
-                      strokeWidth={2}
-                    />
-                    <Radar
-                      name="Max"
-                      dataKey="fullMark"
-                      stroke="transparent"
-                      fill="transparent"
-                    />
-                  </RadarChart>
+                  <AreaChart data={serie30} margin={{ left: -12, right: 8 }}>
+                    <defs>
+                      <linearGradient id="ga" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={verde} stopOpacity={0.35} />
+                        <stop offset="100%" stopColor={verde} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid vertical={false} stroke={c.separator} />
+                    <XAxis dataKey="dia" tick={eixo} axisLine={false} tickLine={false} interval={6} />
+                    <YAxis allowDecimals={false} tick={eixo} axisLine={false} tickLine={false} width={36} />
+                    <Tooltip {...tooltip} formatter={(v: any) => [v, 'acessos']} />
+                    <Area type="monotone" dataKey="acessos" stroke={verde} strokeWidth={2} fill="url(#ga)" />
+                  </AreaChart>
                 </ResponsiveContainer>
               </div>
-            </div>
-
-            {/* Bar Chart */}
-            <div className="adm-section">
-              <div className="adm-section-title">Notas por Categoria</div>
-              <div className="card" style={{ padding: "16px 4px 8px" }}>
-                <ResponsiveContainer width="100%" height={160}>
-                  <BarChart
-                    data={barData}
-                    margin={{ top: 0, right: 8, bottom: 0, left: -16 }}
-                    barSize={18}
-                  >
-                    <XAxis
-                      dataKey="name"
-                      tick={{ fontSize: 9.5, fill: T.sub, fontFamily: T.font }}
-                      axisLine={false} tickLine={false}
-                    />
-                    <YAxis
-                      domain={[0, 5]} ticks={[0, 1, 2, 3, 4, 5]}
-                      tick={{ fontSize: 9, fill: T.sub, fontFamily: T.font }}
-                      axisLine={false} tickLine={false}
-                    />
-                    <Tooltip content={<CustomTooltip />} cursor={{ fill: "rgba(0,0,0,.03)" }}/>
-                    <Bar dataKey="score" radius={[6, 6, 0, 0]}>
-                      {barData.map((entry, i) => (
-                        <Cell key={i} fill={entry.color} opacity={0.85} />
-                      ))}
-                    </Bar>
+              <div className="card">
+                <h3>Novos cadastros por dia</h3>
+                <p className="sub">Últimos 30 dias</p>
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={serie30} margin={{ left: -12, right: 8 }}>
+                    <CartesianGrid vertical={false} stroke={c.separator} />
+                    <XAxis dataKey="dia" tick={eixo} axisLine={false} tickLine={false} interval={6} />
+                    <YAxis allowDecimals={false} tick={eixo} axisLine={false} tickLine={false} width={36} />
+                    <Tooltip {...tooltip} formatter={(v: any) => [v, 'cadastros']} />
+                    <Bar dataKey="cadastros" fill={c.textPrimary} radius={[3, 3, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
-
-            {/* Metric detail list */}
-            <div className="adm-section">
-              <div className="adm-section-title">
-                Satisfação (1 a 5)
+            <div className="grid2">
+              <div className="card">
+                <h3>Avaliações</h3>
+                <p className="sub">Do convite até a resposta completa</p>
+                <Barra rotulo={`Abriram o link · ${visitasAval}`} n={visitasAval} total={Math.max(visitasAval, iniciadas)} />
+                <Barra rotulo={`Começaram · ${iniciadas}`} n={iniciadas} total={Math.max(visitasAval, iniciadas)} />
+                <Barra rotulo={`Concluíram · ${concluidas.length}`} n={concluidas.length} total={Math.max(visitasAval, iniciadas)} />
+                <div style={{ marginTop: 12 }}><button className="btn" onClick={() => setAba('avaliacoes')}>Ver respostas</button></div>
               </div>
               <div className="card">
-                {metrics.map((m, i) => (
-                  <div key={i} className="metric-item">
-                    <div className="metric-header">
-                      <div className="metric-name">{m.name}</div>
-                      <div className="metric-score" style={{ color: m.color }}>
-                        {m.score.toFixed(1)}
+                <h3>Notas por tema</h3>
+                <p className="sub">Média de 1 a 5{mediaGeral !== '—' ? ` · geral ${mediaGeral}` : ''}</p>
+                {notasPorTema.length === 0 ? <div className="empty">Ainda sem avaliações.</div> : (
+                  <ResponsiveContainer width="100%" height={200}>
+                    <BarChart data={notasPorTema} layout="vertical" margin={{ left: 8, right: 16 }}>
+                      <XAxis type="number" domain={[0, 5]} ticks={[1, 2, 3, 4, 5]} tick={eixo} axisLine={false} tickLine={false} />
+                      <YAxis type="category" dataKey="tema" tick={eixo} axisLine={false} tickLine={false} width={88} />
+                      <Tooltip {...tooltip} formatter={(v: any, _n: any, it: any) => [`${v} (${it.payload.n} respostas)`, 'média']} />
+                      <Bar dataKey="media" fill={verde} radius={[0, 4, 4, 0]} barSize={14} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
+        {aba === 'avaliacoes' && (
+          <>
+            <div className="card">
+              <h3>Link da avaliação</h3>
+              <p className="sub">Envie este link para quem testar o app. Ele também fica em “Ajuda e feedback”, dentro do app.</p>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <div className="link">{LINK_AVALIACAO}</div>
+                <button className="btn primary" onClick={copiarLink}>{copiado ? 'Copiado!' : 'Copiar link'}</button>
+                <button className="btn" onClick={() => window.open(LINK_AVALIACAO, '_blank')}>Abrir</button>
+              </div>
+            </div>
+            <div className="grid">
+              <Kpi l="Concluídas" v={concluidas.length} s={`${iniciadas} começaram`} />
+              <Kpi l="Taxa de conclusão" v={`${pct(concluidas.length, iniciadas)}%`} s="das que começaram" />
+              <Kpi l="Nota média" v={mediaGeral} s="de 5, todos os temas" />
+              <Kpi l="NPS" v={npsInfo?.nps ?? '—'} s={npsInfo?.n ? `${npsInfo.prom} promotores · ${npsInfo.detr} detratores` : 'de −100 a 100'} />
+            </div>
+            <h2>Respostas por pergunta</h2>
+            <div className="grid2" style={{ alignItems: 'start' }}>
+              <div>{analise.porPergunta.filter((_, i) => i % 2 === 0 || !isDesktop).map((p) => <DetalhePergunta key={p.q.id} p={p} />)}</div>
+              {isDesktop && <div>{analise.porPergunta.filter((_, i) => i % 2 === 1).map((p) => <DetalhePergunta key={p.q.id} p={p} />)}</div>}
+            </div>
+            <h2>Todos os comentários ({todosComentarios.length})</h2>
+            <div className="card">
+              {todosComentarios.length === 0 ? <div className="empty">Nenhum comentário escrito ainda.</div> :
+                todosComentarios.map((t, i) => (
+                  <div key={i} className="quote"><div className="tag">{t.tema}</div>“{t.texto}”</div>
+                ))}
+            </div>
+          </>
+        )}
+
+        {aba === 'vagas' && (
+          <>
+            <div className="grid">
+              <Kpi l="Publicadas" v={vagas.length} s={`+${vagas.filter((v) => recente(v.criadoEm)).length} em 7 dias`} />
+              <Kpi l="Abertas" v={vagasAbertas} />
+              <Kpi l="Encerradas" v={vagas.length - vagasAbertas} />
+              <Kpi l="Remotas" v={vagas.filter((v) => v.modalidade === 'Remoto').length} />
+            </div>
+            <div className="card">
+              {vagas.length === 0 && <div className="empty">Nenhuma vaga exclusiva publicada ainda.</div>}
+              {[...vagas].sort((a, b) => (paraData(b.criadoEm)?.getTime() || 0) - (paraData(a.criadoEm)?.getTime() || 0)).map((v) => {
+                const aberta = v.status !== 'encerrada';
+                return (
+                  <div key={v.id} className="row" style={{ flexWrap: isDesktop ? 'nowrap' : 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: 200 }}>
+                      <div style={{ fontFamily: 'DMSans_700Bold, sans-serif', fontSize: 15 }}>{v.titulo}</div>
+                      <div style={{ fontSize: 13, color: c.textSecondary }}>
+                        {[v.empresa, v.modalidade, v.contrato, paraData(v.criadoEm)?.toLocaleDateString('pt-BR')].filter(Boolean).join(' · ')}
                       </div>
                     </div>
-                    <div className="metric-bar-bg">
-                      <div
-                        className="metric-bar-fill"
-                        style={{
-                          width: `${(m.score / 5) * 100}%`,
-                          background: m.color,
-                        }}
-                      />
-                    </div>
+                    <span className="pill" style={{ background: aberta ? c.primaryLight : c.fill, color: aberta ? c.brandText : c.textSecondary }}>{aberta ? 'Aberta' : 'Encerrada'}</span>
+                    <button className="btn" onClick={() => alternarStatus(v)}>{aberta ? 'Encerrar' : 'Reabrir'}</button>
+                    <button className="btn danger" onClick={() => excluirVaga(v.id, v.titulo)}>Excluir</button>
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Feedbacks escritos */}
-            <div className="adm-section">
-              <div className="adm-section-title">Feedbacks Escritos</div>
-              {writtenFeedbacks.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: 20, color: T.sub, fontSize: 13 }}>
-                  Nenhum comentário por escrito ainda.
-                </div>
-              ) : (
-                writtenFeedbacks.map((f, i) => (
-                  <div key={i} className="feedback-card">
-                    <div style={{
-                      fontSize: 20, color: T.green, fontWeight: 800,
-                      lineHeight: 1, marginBottom: 6, opacity: .7
-                    }}>"</div>
-                    <div className="feedback-quote">{f.text}</div>
-                    <div className="feedback-meta">{f.time}</div>
-                  </div>
-                ))
-              )}
+                );
+              })}
             </div>
           </>
         )}
 
-        {/* ── TAB: USUÁRIOS ── */}
-        {tab === "users" && (
+        {aba === 'usuarios' && (
           <>
-            {/* Stats */}
-            <div className="adm-section">
-              <div className="kpi-row">
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: T.greenBg }}>👥</div>
-                  <div className="kpi-label">Cadastros</div>
-                  <div className="kpi-value">{users.length}</div>
-                  <div className="kpi-sub">Total</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: T.purpleBg }}>🔒</div>
-                  <div className="kpi-label">Admins</div>
-                  <div className="kpi-value" style={{ color: T.purple }}>
-                    {users.filter(u => u.role === 'admin').length}
-                  </div>
-                  <div className="kpi-sub">Conta</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-icon" style={{ background: "#FEF3C7" }}>📅</div>
-                  <div className="kpi-label">Novos</div>
-                  <div className="kpi-value" style={{ color: "#D97706" }}>{cadastros7d}</div>
-                  <div className="kpi-sub">Últimos 7 dias</div>
-                </div>
-              </div>
+            <div className="grid">
+              <Kpi l="Cadastros" v={usuarios.length} />
+              <Kpi l="Novos em 7 dias" v={usuarios.filter((u) => recente(u.criadoEm)).length} />
+              <Kpi l="Com perfil preenchido" v={usuarios.filter((u) => u.cargo || u.bio).length} />
+              <Kpi l="Publicaram vaga" v={new Set(vagas.map((v) => v.autorId).filter(Boolean)).size} />
             </div>
-
-            {/* Pie chart users */}
-            <div className="adm-section">
-              <div className="adm-section-title">Distribuição de Contas</div>
-              <div className="card" style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <ResponsiveContainer width={110} height={110}>
-                  <PieChart>
-                    <Pie
-                      data={[
-                        { name: "Usuários", value: users.filter(u => u.role !== 'admin').length },
-                        { name: "Admins",   value: users.filter(u => u.role === 'admin').length },
-                      ]}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={30}
-                      outerRadius={50}
-                      paddingAngle={3}
-                      dataKey="value"
-                    >
-                      <Cell fill={T.green} />
-                      <Cell fill={T.purple} />
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {[
-                    { label: "Usuários", count: users.filter(u => u.role !== 'admin').length, color: T.green },
-                    { label: "Admins",   count: users.filter(u => u.role === 'admin').length, color: T.purple },
-                  ].map(({ label, count, color }) => (
-                    <div key={label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <div style={{ width: 10, height: 10, borderRadius: 3, background: color, flexShrink: 0 }}/>
-                      <span style={{ fontSize: 12.5, fontWeight: 600, color: T.text }}>{label}</span>
-                      <span style={{ fontSize: 12.5, fontWeight: 800, color, marginLeft: "auto" }}>{count}</span>
+            <div className="card">
+              {usuarios.length === 0 && <div className="empty">Nenhum cadastro ainda.</div>}
+              {usuarios.map((u) => {
+                const nome = u.nome || u.email?.split('@')[0] || 'Usuário';
+                return (
+                  <div key={u.id} className="row">
+                    <div style={{ width: 36, height: 36, borderRadius: 18, background: c.fill, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'DMSans_700Bold, sans-serif', fontSize: 13, flexShrink: 0 }}>
+                      {nome.slice(0, 2).toUpperCase()}
                     </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* User list */}
-            <div className="adm-section">
-              <div className="adm-section-title">Contas Cadastradas</div>
-              <div className="card">
-                {users.map((u, i) => (
-                  <div key={i} className="user-row">
-                    <div className={`user-av ${u.variant === "p" ? "user-av-p" : ""}`}>
-                      {u.initials}
-                    </div>
-                    <div style={{ flex: 1, overflow: 'hidden' }}>
-                      <div className="user-name">{u.name}</div>
-                      <div className="user-email">{u.email}{u.criadoEm ? ` · desde ${u.criadoEm}` : ""}</div>
-                    </div>
-                    <div className={`user-badge ${u.role === "admin" ? "user-badge-admin" : "user-badge-user"}`}>
-                      {u.role === "admin" ? "Admin" : "User"}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontFamily: 'DMSans_600SemiBold, sans-serif', fontSize: 15 }}>{nome}</div>
+                      <div style={{ fontSize: 13, color: c.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {u.email}{paraData(u.criadoEm) ? ` · desde ${paraData(u.criadoEm)!.toLocaleDateString('pt-BR')}` : ''}
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
+                );
+              })}
             </div>
           </>
         )}
-
       </div>
     </>
   );

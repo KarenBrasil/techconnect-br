@@ -5,24 +5,20 @@ import { useTheme } from '../../src/theme/ThemeContext';
 
 const styles = StyleSheet.create({
   primaryButton: {
-    borderRadius: 100,
+    borderRadius: 12,
     paddingVertical: 15,
     paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 5,
   },
   primaryButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 16,
+    fontFamily: 'DMSans_700Bold',
   },
   outlineButton: {
     backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderRadius: 100,
+    borderWidth: 1,
+    borderRadius: 12,
     paddingVertical: 15,
     paddingHorizontal: 20,
     alignItems: 'center',
@@ -34,8 +30,8 @@ const styles = StyleSheet.create({
   },
   googleButton: {
     backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderRadius: 100,
+    borderWidth: 1,
+    borderRadius: 12,
     paddingVertical: 15,
     paddingHorizontal: 20,
     flexDirection: 'row',
@@ -67,7 +63,7 @@ export const PrimaryButton = ({
   <TouchableOpacity
     style={[
       styles.primaryButton, 
-      { backgroundColor: colors.primary, shadowColor: colors.primary },
+      { backgroundColor: colors.primary },
       style, 
       disabled && { opacity: 0.5 }
     ]}

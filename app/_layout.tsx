@@ -18,7 +18,6 @@ WebBrowser.maybeCompleteAuthSession();
 
 import { registrarAcesso } from '../src/services/metricas';
 
-import { useColorScheme } from 'react-native';
 
 export const unstable_settings = {
   initialRouteName: 'index',
@@ -53,9 +52,6 @@ export default function RootLayout() {
   useEffect(() => {
     if (loaded) {
       SplashScreen.hideAsync();
-      if (Platform.OS === 'web') {
-        document.body.style.backgroundColor = '#FAFAFC';
-      }
     }
   }, [loaded]);
 
@@ -69,14 +65,13 @@ export default function RootLayout() {
 import { View, Platform, StyleSheet } from 'react-native';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { useRouter, useSegments } from 'expo-router';
-import { ThemeProvider as CustomThemeProvider } from '../src/theme/ThemeContext';
+import { ThemeProvider as CustomThemeProvider, useTheme } from '../src/theme/ThemeContext';
 import { LanguageProvider } from '../src/theme/LanguageContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Head from 'expo-router/head';
+import { useIsDesktop } from '../hooks/useLayout';
 
 function RootLayoutNav() {
-  const colorScheme = useColorScheme();
-
   return (
     <SafeAreaProvider>
       <Head>
@@ -85,15 +80,45 @@ function RootLayoutNav() {
       <CustomThemeProvider>
         <LanguageProvider>
           <AuthProvider>
-            <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-              <View style={styles.webContainer}>
-                <ProtectedLayout />
-              </View>
-            </ThemeProvider>
+            <AppShell />
           </AuthProvider>
         </LanguageProvider>
       </CustomThemeProvider>
     </SafeAreaProvider>
+  );
+}
+
+// Moldura do app: aplica o tema (claro/escuro) à navegação e ao fundo da página.
+// No computador o app ocupa a tela inteira; em telas web médias fica numa coluna central.
+function AppShell() {
+  const { colors, isDark } = useTheme();
+  const isDesktop = useIsDesktop();
+
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      document.body.style.backgroundColor = colors.background;
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+    }
+  }, [colors.background, isDark]);
+
+  const base = isDark ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...base,
+    colors: { ...base.colors, background: colors.background, card: colors.cardBackground, text: colors.textPrimary, border: colors.border, primary: colors.brandText },
+  };
+
+  return (
+    <ThemeProvider value={navTheme}>
+      <View
+        style={[
+          styles.webContainer,
+          Platform.OS === 'web' && !isDesktop && styles.webColumn,
+          { backgroundColor: colors.background },
+        ]}
+      >
+        <ProtectedLayout />
+      </View>
+    </ThemeProvider>
   );
 }
 
@@ -126,6 +151,7 @@ function ProtectedLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="job/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="feedback" options={{ headerShown: false }} />
+      <Stack.Screen name="ajuda" options={{ headerShown: false }} />
     </Stack>
   );
 }
@@ -133,16 +159,10 @@ function ProtectedLayout() {
 const styles = StyleSheet.create({
   webContainer: {
     flex: 1,
-    ...(Platform.OS === 'web' && {
-      maxWidth: 480,
-      width: '100%',
-      marginHorizontal: 'auto',
-      backgroundColor: '#FAFAFC',
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 0 },
-      shadowOpacity: 0.1,
-      shadowRadius: 20,
-      overflow: 'hidden',
-    }),
+    width: '100%',
+  },
+  webColumn: {
+    maxWidth: 560,
+    marginHorizontal: 'auto',
   },
 });

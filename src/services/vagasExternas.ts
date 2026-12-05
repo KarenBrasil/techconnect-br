@@ -1,15 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { detectarPais, ehPaisOuRegiao, QUALQUER_LUGAR, OUTROS } from './paises';
 
 export interface VagaExterna {
   id: string;
   titulo: string;
   empresa: string;
-  local: string;         // Cidade/País real (ex: "São Paulo, Brasil" ou "Worldwide")
+  local: string;         // Texto pronto para exibir, em português (ex.: "Munich · Alemanha", "Remoto · Qualquer lugar")
+  pais: string;          // País ou região em português, usado no filtro (ex.: "Alemanha", "Europa", "Qualquer lugar")
   link: string;
   fonte: string;
   descricao: string;
   tempoPostagem: string; // Ficará como "há X horas"
-  tags: string[];        // Apenas: contrato (PJ/CLT), modalidade (Remoto/Híbrido), senioridade (Pleno/Sênior)
+  tags: string[];        // Em português: modalidade (Remoto/Híbrido/Presencial), contrato (CLT/PJ/Tempo integral...) e nível
   dataOriginal: Date;
 }
 
@@ -32,7 +34,7 @@ export function calcularTempoRelativo(data: Date | string): string {
     const diffMin = Math.floor(diffMs / 60000);
     if (diffMin < 60) return `há ${diffMin} min`;
     const diffHoras = Math.floor(diffMin / 60);
-    if (diffHoras < 24) return `há ${diffHoras}h`;
+    if (diffHoras < 24) return `há ${diffHoras} h`;
     const diffDias = Math.floor(diffHoras / 24);
     if (diffDias === 1) return 'há 1 dia';
     if (diffDias < 30) return `há ${diffDias} dias`;
@@ -44,46 +46,53 @@ export function calcularTempoRelativo(data: Date | string): string {
   }
 }
 
-// Valida se uma string parece ser um local real (cidade ou país)
-function validarLocal(local: string, paisPadrao: string = ''): string {
-  if (!local || local.trim().length < 2) return paisPadrao;
-  const localLower = local.toLowerCase().trim();
-  if (NAO_SAO_CIDADES.has(localLower)) return paisPadrao;
-  // Remove locais que parecem nomes de ferramentas (sem espaço, todo minúsculo, <6 chars)
-  if (localLower.length < 4 && !localLower.includes(',')) return paisPadrao;
-  
-  let resultado = local.trim();
-  // Se o local já tem vírgula, provavelmente já tem país/estado. Se não tem, e temos país padrão, adiciona.
-  if (paisPadrao && !resultado.includes(',') && !resultado.toLowerCase().includes(paisPadrao.toLowerCase())) {
-    resultado = `${resultado}, ${paisPadrao}`;
-  }
-  return resultado;
+// Monta o local para exibir: cidade como veio da fonte + país em português.
+// Ex.: "Munich, Bavaria" → { local: "Munich · Alemanha", pais: "Alemanha" }
+// "soNomeDePais": a fonte já é de um país (GitHub Brasil). Só trocamos de país se o texto
+// citar outro país pelo nome; cidades homônimas ("Nova Lima") não contam.
+function montarLocal(bruto: string, paisPadrao: string, remoto: boolean, soNomeDePais = false): { local: string; pais: string } {
+  const texto = (bruto || '').trim();
+  const citaPais = texto.split(/[,/|(\-–]/).some((parte) => ehPaisOuRegiao(parte));
+  const pais = soNomeDePais && !citaPais ? paisPadrao : detectarPais(texto, paisPadrao);
+  const primeiro = texto.split(/[,/|(\-–]/)[0].trim();
+  const primeiroLower = primeiro.toLowerCase();
+  const cidadeValida =
+    primeiro.length >= 3 &&
+    !NAO_SAO_CIDADES.has(primeiroLower) &&
+    !ehPaisOuRegiao(primeiro) &&                          // "Germany" não é cidade: vira só "Alemanha"
+    !/remote|remoto|anywhere|worldwide/i.test(primeiro);
+
+  const partes: string[] = [];
+  if (remoto) partes.push('Remoto');
+  if (cidadeValida && !remoto) partes.push(primeiro);
+  partes.push(pais === OUTROS && cidadeValida ? primeiro : pais);
+  return { local: Array.from(new Set(partes)).join(' · '), pais };
 }
 
-// Extrai SOMENTE tags de contrato, modalidade e senioridade (NÃO localização)
+// Extrai, em português, modalidade, contrato/jornada e nível a partir do texto da vaga.
 function extrairTagsContrato(texto: string, labelsBase: string[] = []): string[] {
   const tags = new Set<string>();
-  const lower = texto.toLowerCase();
+  const lower = ` ${[texto, ...labelsBase].join(' ').toLowerCase().replace(/[_]/g, ' ')} `;
 
-  labelsBase.forEach(l => {
-    const lLower = l.toLowerCase();
-    if (['pj', 'clt', 'remoto', 'híbrido', 'hibrido', 'remote', 'freelance', 'junior', 'pleno', 'sênior', 'senior'].includes(lLower)) {
-      tags.add(l.trim());
-    }
-  });
+  // Modalidade
+  if (/\b(remoto|remote|home office|fully remote)\b/.test(lower)) tags.add('Remoto');
+  if (/(híbrido|hibrido|hybrid)/.test(lower)) tags.add('Híbrido');
+  if (/\b(presencial|on-site|onsite|in office|vor ort)\b/.test(lower)) tags.add('Presencial');
 
-  if (lower.includes(' pj') || lower.startsWith('pj')) tags.add('PJ');
-  if (lower.includes('clt')) tags.add('CLT');
-  if (lower.includes('freelance') || lower.includes('freela')) tags.add('Freelance');
-  if (lower.includes('estágio') || lower.includes('estagio') || lower.includes('intern')) tags.add('Estágio');
+  // Contrato e jornada
+  if (/\bpj\b/.test(lower)) tags.add('PJ');
+  if (/\bclt\b/.test(lower)) tags.add('CLT');
+  if (/(freelance|freela|freelancer)/.test(lower)) tags.add('Freelance');
+  if (/(estágio|estagio|intern\b|internship|praktikum|werkstudent|working student)/.test(lower)) tags.add('Estágio');
+  if (/(full time|full-time|vollzeit)/.test(lower)) tags.add('Tempo integral');
+  if (/(part time|part-time|teilzeit)/.test(lower)) tags.add('Meio período');
+  if (/\b(contract|contractor|befristet)\b/.test(lower)) tags.add('Contrato temporário');
 
-  if (lower.includes('remoto') || lower.includes('remote') || lower.includes('home office')) tags.add('Remoto');
-  if (lower.includes('híbrido') || lower.includes('hibrido') || lower.includes('hybrid')) tags.add('Híbrido');
-  if (lower.includes('presencial') || lower.includes('on-site') || lower.includes('onsite')) tags.add('Presencial');
-
-  if (lower.includes('júnior') || lower.includes('junior') || lower.includes('jr.') || lower.includes(' jr ')) tags.add('Júnior');
-  if (lower.includes('pleno') || lower.includes('mid-level') || lower.includes('mid level')) tags.add('Pleno');
-  if (lower.includes('sênior') || lower.includes('senior') || lower.includes('sr.') || lower.includes(' sr ')) tags.add('Sênior');
+  // Nível
+  if (/(júnior|junior|\bjr\b|entry level|berufseinsteiger)/.test(lower)) tags.add('Júnior');
+  if (/(pleno|mid-level|mid level|intermediate)/.test(lower)) tags.add('Pleno');
+  if (/(sênior|senior|\bsr\b|berufserfahren)/.test(lower)) tags.add('Sênior');
+  if (/(\blead\b|head of|principal|staff\b|manager|director)/.test(lower)) tags.add('Liderança');
 
   return Array.from(tags).slice(0, 4);
 }
@@ -100,49 +109,6 @@ const DICIONARIO_BUSCA: Record<string, string> = {
   'vendas': 'sales',
 };
 
-const DICIONARIO_TITULOS: Record<string, string> = {
-  'developer': 'Desenvolvedor',
-  'engineer': 'Engenheiro',
-  'manager': 'Gerente',
-  'data': 'Dados',
-  'designer': 'Designer',
-  'sales': 'Vendas',
-  'software': 'Software',
-  'product': 'Produto',
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'fullstack': 'Full Stack',
-  'full-stack': 'Full Stack',
-  'full stack': 'Full Stack',
-  'lead': 'Líder',
-  'remote': 'Remoto',
-  'marketing': 'Marketing',
-  'analyst': 'Analista',
-  'specialist': 'Especialista',
-  'support': 'Suporte',
-  'architect': 'Arquiteto',
-};
-
-const DICIONARIO_DESCRICAO: Record<string, string> = {
-  'we are looking for': 'Estamos procurando por',
-  'experience': 'experiência',
-  'skills': 'Habilidades',
-  'requirements': 'Requisitos',
-  'about the role': 'Sobre a vaga',
-  'about the job': 'Sobre a vaga',
-  'responsibilities': 'Responsabilidades',
-  'you will': 'Você irá',
-  'working': 'trabalhando',
-  'team': 'equipe',
-  'company': 'empresa',
-  'join us': 'Junte-se a nós',
-  'benefits': 'Benefícios',
-  'what you will do': 'O que você vai fazer',
-  'who we are': 'Quem somos',
-  'about us': 'Sobre nós',
-  'what we offer': 'O que oferecemos',
-};
-
 export function traduzirTermoDaBusca(termo: string): string {
   let novo = termo.toLowerCase();
   for (const [pt, en] of Object.entries(DICIONARIO_BUSCA)) {
@@ -151,33 +117,35 @@ export function traduzirTermoDaBusca(termo: string): string {
   return novo;
 }
 
-function traduzirEFormatarTitulo(titulo: string): string {
-  let novo = titulo.replace(/\[.*?\]/g, '').replace(/\(.*?\)/g, '').replace(/\s{2,}/g, ' ').trim();
-  for (const [en, pt] of Object.entries(DICIONARIO_TITULOS)) {
-    novo = novo.replace(new RegExp(`\\b${en}\\b`, 'gi'), pt);
-  }
-  return novo;
+// O título fica como o recrutador escreveu: traduzir palavra por palavra gerava
+// misturas como "Staff Software Engenheiro". Só limpamos marcações e espaços.
+function formatarTitulo(titulo: string): string {
+  const limpo = (titulo || '').replace(/\[.*?\]/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s\-–|:]+|[\s\-–|:]+$/g, '').trim();
+  return limpo || (titulo || '').trim();
 }
 
 function resumirDescricaoHTML(html: string): string {
   if (!html) return '';
-  let text = html.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
-  
-  for (const [en, pt] of Object.entries(DICIONARIO_DESCRICAO)) {
-    text = text.replace(new RegExp(`\\b${en}\\b`, 'gi'), pt);
-  }
-
-  if (text.length > 180) {
-    return text.substring(0, 180) + '... \n\n📍 Veja os requisitos completos e candidate-se no site oficial da vaga.';
-  }
-  return text;
+  // Algumas fontes mandam o HTML "escapado" (&lt;p&gt;): primeiro desfazemos isso, depois tiramos as tags
+  const text = html
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/<[^>]*>?/gm, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&#39;|&rsquo;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > 600 ? text.substring(0, 600).trim() + '…' : text;
 }
 // ==========================================
 
 // ──────────────────────────────────────────────────────────────────────────
 // CACHE (AGORA COM ASYNCSTORAGE)
 // ──────────────────────────────────────────────────────────────────────────
-const CACHE_KEY = 'wc_vagas_externas_v2';
+const CACHE_KEY = 'wc_vagas_externas_v4';
 const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
 
 interface CacheEntry {
@@ -252,16 +220,16 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
         const labels = item.labels ? item.labels.map((l: any) => l.name) : [];
         const tags = extrairTagsContrato(`${item.title} ${item.body || ''}`, labels);
 
-        let local = '';
-        const matchLocal = (item.body || '').match(/(?:local|cidade|location)[:\s]+([^\n\r,]+)/i);
-        if (matchLocal) local = validarLocal(matchLocal[1], 'Brasil 🇧🇷');
+        const matchLocal = (item.body || '').match(/(?:local|cidade|location)[:\s]+([^\n\r]+)/i);
+        const { local, pais } = montarLocal(matchLocal ? matchLocal[1] : 'Brasil', 'Brasil', tags.includes('Remoto'), true);
 
         const dataOriginal = new Date(item.created_at);
         return {
           id: `github-${item.id}`,
-          titulo: traduzirEFormatarTitulo(item.title),
+          titulo: formatarTitulo(item.title),
           empresa,
-          local: local || 'Brasil 🇧🇷',
+          local,
+          pais,
           link: item.html_url,
           fonte: 'GitHub BR',
           descricao: resumirDescricaoHTML(item.body || ''),
@@ -280,19 +248,17 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
     if (response.ok) {
       const json = await response.json();
       const vagasRemotive = json.jobs.filter((i: any) => new Date(i.publication_date) >= tresMesesAtras).map((item: any) => {
-        const rawLocal = item.candidate_required_location || '';
-        let local = validarLocal(rawLocal, 'Global 🌍');
-        if (rawLocal.toLowerCase().includes('worldwide') || rawLocal.toLowerCase().includes('anywhere')) local = 'Global 🌍';
-
+        const { local, pais } = montarLocal(item.candidate_required_location || 'Worldwide', QUALQUER_LUGAR, true);
         const tags = extrairTagsContrato(`${item.title} ${item.job_type || ''}`);
-        if (!tags.includes('Remoto')) tags.push('Remoto');
+        if (!tags.includes('Remoto')) tags.unshift('Remoto');
         const dataOriginal = new Date(item.publication_date);
 
         return {
           id: `remotive-${item.id}`,
-          titulo: traduzirEFormatarTitulo(item.title),
+          titulo: formatarTitulo(item.title),
           empresa: item.company_name || '',
           local,
+          pais,
           link: item.url,
           fonte: 'Remotive',
           descricao: resumirDescricaoHTML(item.description || ''),
@@ -311,16 +277,17 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
     if (response.ok) {
       const json = await response.json();
       const vagasRemoteOK = json.slice(1, 25).filter((i: any) => new Date(i.date) >= tresMesesAtras).map((item: any) => {
-        const local = validarLocal(item.location || '', 'Global 🌍');
+        const { local, pais } = montarLocal(item.location || 'Worldwide', QUALQUER_LUGAR, true);
         const tags = extrairTagsContrato(`${item.position || ''}`);
-        if (!tags.includes('Remoto')) tags.push('Remoto');
+        if (!tags.includes('Remoto')) tags.unshift('Remoto');
         const dataOriginal = new Date(item.date);
 
         return {
           id: `remoteok-${item.id}`,
-          titulo: traduzirEFormatarTitulo(item.position || ''),
+          titulo: formatarTitulo(item.position || ''),
           empresa: item.company || '',
           local,
+          pais,
           link: item.url,
           fonte: 'RemoteOK',
           descricao: resumirDescricaoHTML(item.description || ''),
@@ -340,16 +307,20 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
       const { data } = await response.json();
       const vagasArbeit = (data || []).map((item: any) => {
         const dataOriginal = item.created_at ? new Date(item.created_at * 1000) : new Date();
+        const remoto = item.remote === true;
+        const { local, pais } = montarLocal(item.location || '', 'Alemanha', remoto);
+        const tags = extrairTagsContrato(`${item.title} ${remoto ? 'remote' : ''}`, item.job_types || []);
         return {
           id: `arbeit-${item.slug}`,
-          titulo: traduzirEFormatarTitulo(item.title),
+          titulo: formatarTitulo(item.title),
           empresa: item.company_name,
-          local: validarLocal(item.location, 'Global 🌍'),
+          local,
+          pais,
           link: item.url,
           fonte: 'Arbeitnow',
           descricao: resumirDescricaoHTML(item.description || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
-          tags: item.tags ? item.tags.slice(0, 3) : ['Global'],
+          tags,
           dataOriginal
         };
       });
@@ -360,7 +331,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
   // Filtro de termo (caso fornecido)
   const todasFiltradas = todas.filter(v => {
     if (!termoBusca) return true;
-    const txt = `${v.titulo} ${v.empresa} ${v.tags.join(' ')}`.toLowerCase();
+    const txt = `${v.titulo} ${v.empresa} ${v.local} ${v.tags.join(' ')}`.toLowerCase();
     return txt.includes(termoBusca);
   });
 

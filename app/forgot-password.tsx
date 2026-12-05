@@ -16,11 +16,14 @@ import { auth } from '../src/services/firebaseConfig';
 import { FontAwesome } from '@expo/vector-icons';
 import { TextInputField, PrimaryButton, OutlineButton } from '../components/ui';
 import { useTheme } from '../src/theme/ThemeContext';
+import { useIsDesktop } from '../hooks/useLayout';
+import { AuthShell } from '../components/AuthShell';
 import { IlluResume } from '../assets/illustrations';
 
 export default function ForgotPassword() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
+  const isDesktop = useIsDesktop();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -56,6 +59,7 @@ export default function ForgotPassword() {
   };
 
   return (
+    <AuthShell>
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />
 
@@ -66,12 +70,14 @@ export default function ForgotPassword() {
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
 
           {/* Illustration */}
-          <View style={styles.illustrationContainer}>
-            <IlluResume />
-          </View>
+          {!isDesktop && (
+            <View style={styles.illustrationContainer}>
+              <IlluResume width={180} height={150} />
+            </View>
+          )}
 
           <View style={styles.content}>
-            <Text style={[styles.title, { color: colors.textPrimary }]}>Recuperar Senha 🔐</Text>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>Recuperar senha</Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Enviaremos um link para você redefinir sua senha.
             </Text>
@@ -92,9 +98,9 @@ export default function ForgotPassword() {
 
             <View style={styles.formContainer}>
               <TextInputField
-                label="E-mail de Recuperação"
+                label="E-mail da conta"
                 placeholder="seu@email.com"
-                icon="envelope"
+                icon="mail"
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
@@ -103,7 +109,7 @@ export default function ForgotPassword() {
             </View>
 
             <PrimaryButton
-              label={loading ? '' : 'Enviar E-mail'}
+              label={loading ? '' : 'Enviar link'}
               onPress={handleResetPassword}
               disabled={loading}
               style={styles.button}
@@ -113,7 +119,7 @@ export default function ForgotPassword() {
             )}
 
             <OutlineButton
-              label="Voltar para Login"
+              label="Voltar para o login"
               onPress={() => router.back()}
               style={styles.backButton}
             />
@@ -121,6 +127,7 @@ export default function ForgotPassword() {
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
+    </AuthShell>
   );
 }
 
@@ -142,16 +149,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
-    marginBottom: 8,
-    textAlign: 'center',
+    fontSize: 32,
+    fontFamily: 'DMSans_700Bold',
+    letterSpacing: -0.6,
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: 14,
+    fontSize: 15,
     marginBottom: 24,
-    lineHeight: 20,
-    textAlign: 'center',
+    lineHeight: 21,
   },
   errorContainer: {
     flexDirection: 'row',

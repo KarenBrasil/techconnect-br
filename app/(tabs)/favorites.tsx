@@ -6,10 +6,13 @@ import { auth } from '../../src/services/firebaseConfig';
 import { useIsFocused } from '@react-navigation/native';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { IlluSavedJobs } from '../../assets/illustrations';
+import { AppHeader } from '../../components/AppHeader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsDesktop } from '../../hooks/useLayout';
 
 export default function Favorites() {
   const { colors } = useTheme();
+  const isDesktop = useIsDesktop();
   const insets = useSafeAreaInsets();
   const [favoritos, setFavoritos] = useState<Favorito[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,7 +53,7 @@ export default function Favorites() {
   };
 
   const renderItem = ({ item }: { item: Favorito }) => (
-    <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
+    <View style={[styles.card, isDesktop && { flex: 1 }, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
       <View style={styles.cardHeader}>
         <View style={[styles.cardIcon, { backgroundColor: colors.primary }]}>
           <FontAwesome name="briefcase" size={20} color="#FFFFFF" />
@@ -76,9 +79,8 @@ export default function Favorites() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { backgroundColor: colors.cardBackground, borderBottomColor: colors.border, paddingTop: insets.top + 44 }]}>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>Meus Favoritos</Text>
-        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Vagas que você salvou</Text>
+      <View style={{ paddingHorizontal: 20 }}>
+        <AppHeader title="Favoritos" subtitle="As vagas que você salvou para ver depois." />
       </View>
 
       {loading ? (
@@ -93,10 +95,13 @@ export default function Favorites() {
         <View style={styles.emptyContainer}>
           <IlluSavedJobs width={160} height={140} style={{ marginBottom: 16 }} />
           <Text style={[styles.emptyText, { color: colors.textPrimary }]}>Nenhum favorito salvo</Text>
-          <Text style={[styles.emptySubText, { color: colors.textSecondary }]}>Toque no 💜 em qualquer vaga para salvar aqui.</Text>
+          <Text style={[styles.emptySubText, { color: colors.textSecondary }]}>Toque no coração de uma vaga para guardá-la aqui.</Text>
         </View>
       ) : (
         <FlatList
+          key={isDesktop ? 'grade' : 'lista'}
+          numColumns={isDesktop ? 2 : 1}
+          columnWrapperStyle={isDesktop ? { gap: 16 } : undefined}
           data={favoritos}
           keyExtractor={item => item.id!}
           renderItem={renderItem}
@@ -112,7 +117,7 @@ const styles = StyleSheet.create({
   header: { padding: 24, paddingBottom: 20, borderBottomWidth: 1 },
   title: { fontSize: 24, fontWeight: 'bold' },
   subtitle: { fontSize: 14, marginTop: 4 },
-  listContent: { padding: 24 },
+  listContent: { paddingHorizontal: 20, paddingBottom: 32 },
   card: { borderRadius: 16, padding: 16, marginBottom: 16, borderWidth: 1 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   cardIcon: { width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
@@ -122,7 +127,7 @@ const styles = StyleSheet.create({
   cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, paddingTop: 12, borderTopWidth: 1 },
   cardFonte: { fontSize: 13 },
   cardExterno: { fontSize: 13, fontWeight: 'bold' },
-  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 }, 
   emptyText: { fontSize: 18, fontWeight: 'bold', marginBottom: 8 },
   emptySubText: { fontSize: 14, textAlign: 'center' },
 });

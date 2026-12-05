@@ -18,7 +18,9 @@ import { auth, db } from '../src/services/firebaseConfig';
 import { MaterialIcons } from '@expo/vector-icons';
 import { PrimaryButton, TextInputField, COLORS } from '../components/ui';
 import { IlluOnboarding } from '../assets/illustrations';
-import { lightColors } from '../src/theme/colors';
+import { useTheme } from '../src/theme/ThemeContext';
+import { useIsDesktop } from '../hooks/useLayout';
+import { AuthShell } from '../components/AuthShell';
 
 export default function Register() {
   const router = useRouter();
@@ -27,8 +29,8 @@ export default function Register() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const colors = lightColors;
-  const isDark = false;
+  const { colors, isDark } = useTheme();
+  const isDesktop = useIsDesktop();
 
   const handleRegister = async () => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -84,7 +86,8 @@ export default function Register() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface }]}>
+    <AuthShell>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.surface} />
 
       <KeyboardAvoidingView
@@ -93,14 +96,16 @@ export default function Register() {
       >
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
           {/* Illustration */}
-          <View style={styles.illustrationContainer}>
-            <IlluOnboarding />
-          </View>
+          {!isDesktop && (
+            <View style={styles.illustrationContainer}>
+              <IlluOnboarding width={200} height={170} />
+            </View>
+          )}
 
           {/* Content */}
           <View style={styles.content}>
-            <Text style={[styles.title, { color: colors.textMain }]}>Criar Conta 🎉</Text>
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Junte-se a milhares de profissionais em busca de oportunidades.</Text>
+            <Text style={[styles.title, { color: colors.textMain }]}>Criar conta</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Leva menos de um minuto. Depois é só buscar, salvar e publicar vagas.</Text>
 
             {/* Form */}
             <View style={styles.formContainer}>
@@ -146,7 +151,7 @@ export default function Register() {
 
             {/* Register Button */}
             <PrimaryButton
-              label={loading ? '' : 'Criar Conta'}
+              label={loading ? '' : 'Criar conta'}
               onPress={handleRegister}
               disabled={loading}
             />
@@ -163,6 +168,7 @@ export default function Register() {
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
+    </AuthShell>
   );
 }
 
@@ -186,10 +192,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: 32,
+    fontFamily: 'DMSans_700Bold',
+    letterSpacing: -0.6,
     color: COLORS.textMain,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   subtitle: {
     fontSize: 14,

@@ -1,85 +1,96 @@
 // src/theme/colors.ts
-// TechConnect Design System v2
+// TechConnect Design System v3: inspirado nas interfaces da Apple.
+// Fundo cinza-claro, cartões brancos, texto quase preto e uma única cor de destaque (o verde da marca).
+// Os nomes das chaves foram mantidos para não quebrar as telas existentes.
 
 export const lightColors = {
-  // Background
-  background: '#F4F4F7',
+  // Fundos
+  background: '#F5F5F7',
   cardBackground: '#FFFFFF',
   tabBackground: '#FFFFFF',
+  elevated: '#FFFFFF',
+  fill: '#E8E8ED', // fundo de campos, chips e botões secundários
 
-  // Primary (Verde-Limão)
+  // Marca: verde-limão para preenchimentos, verde escuro para textos e ícones ativos
   primary: '#7AE04A',
-  primaryDark: '#2B6010',
-  primaryLight: 'rgba(122, 224, 74, 0.1)',
+  primaryDark: '#1D4D0A', // texto sobre o verde-limão
+  primaryLight: 'rgba(122, 224, 74, 0.16)',
+  brandText: '#2E8B1E', // verde legível sobre fundo claro
 
-  // Secondary (Roxo)
-  secondary: '#7C3AED',
-  secondaryLight: 'rgba(124, 58, 237, 0.1)',
+  // "secondary" e "accent" agora seguem a marca: uma cor de destaque só
+  secondary: '#2E8B1E',
+  secondaryLight: 'rgba(46, 139, 30, 0.10)',
 
-  // Illustrations
+  // Ilustrações
   illustrationGreen: '#1DB886',
   illustrationGray: '#C8C8C8',
 
-  // Text
-  textPrimary: '#111111',
-  textSecondary: '#7A7A8A',
+  // Texto
+  textPrimary: '#1D1D1F',
+  textSecondary: '#6E6E73',
+  textTertiary: '#A1A1A6',
   textInverse: '#FFFFFF',
 
-  // UI
-  border: '#E8E8EE',
-  danger: '#EF4444',
-  success: '#22C55E',
+  // Interface
+  border: '#E5E5EA',
+  separator: 'rgba(60, 60, 67, 0.12)',
+  danger: '#FF3B30',
+  success: '#34C759',
 
-  // Navigation
-  tabActive: '#7AE04A',
-  tabInactive: '#AFAFBF',
+  // Navegação
+  tabActive: '#1D1D1F',
+  tabInactive: '#8E8E93',
 
-  // Aliases for compatibility
-  bg: '#F4F4F7',
+  // Apelidos de compatibilidade
+  bg: '#F5F5F7',
   surface: '#FFFFFF',
-  textMain: '#111111',
+  textMain: '#1D1D1F',
   textLight: '#FFFFFF',
-  accent: '#7C3AED',
-  error: '#EF4444',
-  warning: '#F59E0B',
+  accent: '#2E8B1E',
+  error: '#FF3B30',
+  warning: '#FF9F0A',
   white: '#FFFFFF',
   black: '#000000',
 };
 
-export const darkColors = {
-  background: '#0F172A',
-  cardBackground: '#1A1F35',
-  tabBackground: '#1A1F35',
+export const darkColors: typeof lightColors = {
+  background: '#000000',
+  cardBackground: '#1C1C1E',
+  tabBackground: '#000000',
+  elevated: '#2C2C2E',
+  fill: '#2C2C2E',
 
   primary: '#7AE04A',
-  primaryDark: '#2B6010',
-  primaryLight: 'rgba(122, 224, 74, 0.15)',
+  primaryDark: '#1D4D0A',
+  primaryLight: 'rgba(122, 224, 74, 0.18)',
+  brandText: '#8BE85E',
 
-  secondary: '#A78BFA',
-  secondaryLight: 'rgba(167, 139, 250, 0.15)',
+  secondary: '#8BE85E',
+  secondaryLight: 'rgba(139, 232, 94, 0.14)',
 
   illustrationGreen: '#1DB886',
   illustrationGray: '#555566',
 
-  textPrimary: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  textInverse: '#0F172A',
+  textPrimary: '#F5F5F7',
+  textSecondary: '#98989D',
+  textTertiary: '#636366',
+  textInverse: '#000000',
 
-  border: '#2D3748',
-  danger: '#F87171',
-  success: '#4ADE80',
+  border: '#38383A',
+  separator: 'rgba(84, 84, 88, 0.6)',
+  danger: '#FF453A',
+  success: '#30D158',
 
-  tabActive: '#7AE04A',
-  tabInactive: '#475569',
+  tabActive: '#F5F5F7',
+  tabInactive: '#8E8E93',
 
-  // Aliases for compatibility
-  bg: '#0F172A',
-  surface: '#1E293B',
-  textMain: '#F8FAFC',
+  bg: '#000000',
+  surface: '#1C1C1E',
+  textMain: '#F5F5F7',
   textLight: '#FFFFFF',
-  accent: '#A78BFA',
-  error: '#F87171',
-  warning: '#FBBF24',
+  accent: '#8BE85E',
+  error: '#FF453A',
+  warning: '#FFD60A',
   white: '#FFFFFF',
   black: '#000000',
 };

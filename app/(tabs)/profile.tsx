@@ -9,7 +9,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { LinearGradient } from 'expo-linear-gradient';
 import { IlluResume } from '../../assets/illustrations';
 import { OutlineButton, PrimaryButton } from '../../components/ui';
-import { BrandLogo } from '../../components/BrandLogo';
+import { AppHeader } from '../../components/AppHeader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface PerfilProfissional {
@@ -130,10 +130,9 @@ export default function ProfileScreen() {
   const iniciais = nomeExibido.slice(0, 2).toUpperCase();
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top + 24 }]} contentContainerStyle={styles.scrollContent}>
-      {/* Brand Logo no Topo */}
-      <View style={{ alignItems: 'center', marginBottom: 20, marginTop: 10 }}>
-        <BrandLogo />
+    <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.scrollContent}>
+      <View style={{ paddingHorizontal: 20 }}>
+        <AppHeader title="Perfil" />
       </View>
 
       {/* Header Centralizado */}
@@ -307,27 +306,14 @@ export default function ProfileScreen() {
           />
         </View>
 
-        <TouchableOpacity activeOpacity={0.7} style={[styles.settingRow, { backgroundColor: colors.cardBackground, borderColor: colors.border, shadowColor: colors.primary, shadowOpacity: isDark ? 0.2 : 0.05, shadowRadius: 10, elevation: 3 }]}>
+        <TouchableOpacity activeOpacity={0.7} onPress={() => router.push('/ajuda')} style={[styles.settingRow, { backgroundColor: colors.cardBackground, borderColor: colors.border, shadowColor: colors.primary, shadowOpacity: isDark ? 0.2 : 0.05, shadowRadius: 10, elevation: 3 }]}>
           <View style={styles.settingLeft}>
             <View style={[styles.settingIcon, { backgroundColor: colors.primaryLight }]}>
-              <FontAwesome name="bell" size={18} color={colors.primary} />
+              <FontAwesome name="question-circle" size={18} color={colors.brandText} />
             </View>
             <View>
-              <Text style={[styles.settingText, { color: colors.textPrimary }]}>Notificações</Text>
-              <Text style={[styles.settingSubtext, { color: colors.textSecondary }]}>Gerencie seus alertas</Text>
-            </View>
-          </View>
-          <FontAwesome name="chevron-right" size={14} color={colors.textSecondary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity activeOpacity={0.7} style={[styles.settingRow, { backgroundColor: colors.cardBackground, borderColor: colors.border, shadowColor: colors.primary, shadowOpacity: isDark ? 0.2 : 0.05, shadowRadius: 10, elevation: 3 }]}>
-          <View style={styles.settingLeft}>
-            <View style={[styles.settingIcon, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.1)' }]}>
-              <FontAwesome name="lock" size={18} color="#3B82F6" />
-            </View>
-            <View>
-              <Text style={[styles.settingText, { color: colors.textPrimary }]}>Privacidade</Text>
-              <Text style={[styles.settingSubtext, { color: colors.textSecondary }]}>Segurança da conta</Text>
+              <Text style={[styles.settingText, { color: colors.textPrimary }]}>Ajuda e feedback</Text>
+              <Text style={[styles.settingSubtext, { color: colors.textSecondary }]}>Dúvidas frequentes e avaliação do app</Text>
             </View>
           </View>
           <FontAwesome name="chevron-right" size={14} color={colors.textSecondary} />
@@ -347,7 +333,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scrollContent: { paddingBottom: 120, flexGrow: 1 },
+  scrollContent: { paddingBottom: 40, flexGrow: 1 },
 
   // Hero / Profile Card
   heroSection: {

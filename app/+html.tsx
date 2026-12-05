@@ -54,7 +54,7 @@ const SITE = {
   url: 'https://techconnect-br.vercel.app',
   title: 'TechConnect | Vagas de tecnologia em um só lugar',
   description:
-    'Vagas de tecnologia do GitHub, Remotive, RemoteOK e Arbeitnow em um só app, com busca, filtros (remoto, CLT, PJ, freelance) e vagas publicadas pela comunidade.',
+    'Vagas de tecnologia do GitHub, Remotive, RemoteOK e Arbeitnow em um só app, com busca, filtros (remoto, CLT, PJ, freelance) e vagas exclusivas de recrutadores e empresas.',
   image: 'https://techconnect-br.vercel.app/og-image.png',
   author: 'Karen Brasil',
   publishedAt: '2026-09-19T00:00:00-03:00',

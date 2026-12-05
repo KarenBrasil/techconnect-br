@@ -28,7 +28,9 @@ import { auth, db } from '../src/services/firebaseConfig';
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS } from '../components/ui';
 import { IlluLogin } from '../assets/illustrations';
-import { lightColors } from '../src/theme/colors';
+import { useTheme } from '../src/theme/ThemeContext';
+import { useIsDesktop } from '../hooks/useLayout';
+import { AuthShell } from '../components/AuthShell';
 
 export default function Login() {
   const router = useRouter();
@@ -37,8 +39,8 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const colors = lightColors;
-  const isDark = false;
+  const { colors, isDark } = useTheme();
+  const isDesktop = useIsDesktop();
 
   // Animação de Flutuação (Float Animation)
   const floatAnim = useRef(new Animated.Value(0)).current;
@@ -162,7 +164,8 @@ export default function Login() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface }]}>
+    <AuthShell>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.surface} />
 
       <KeyboardAvoidingView
@@ -171,13 +174,16 @@ export default function Login() {
       >
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
           {/* Illustration Animada */}
-          <Animated.View style={[styles.illustrationContainer, { transform: [{ translateY: floatAnim }] }]}>
-            <IlluLogin width={260} height={220} />
-          </Animated.View>
+          {!isDesktop && (
+            <Animated.View style={[styles.illustrationContainer, { transform: [{ translateY: floatAnim }] }]}>
+              <IlluLogin width={220} height={190} />
+            </Animated.View>
+          )}
 
           {/* Content */}
           <View style={styles.content}>
-            <Text style={[styles.title, { color: colors.textMain }]}>Login</Text>
+            <Text style={[styles.title, { color: colors.textMain }]}>Entrar</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Acesse sua conta para ver e salvar vagas.</Text>
 
             {errorMessage ? (
               <View style={styles.errorContainer}>
@@ -187,7 +193,7 @@ export default function Login() {
 
             {/* Google Button */}
             <TouchableOpacity 
-              style={[styles.googleButtonOutline, { backgroundColor: isDark ? colors.background : '#FFF', borderColor: colors.border }]} 
+              style={[styles.googleButtonOutline, { backgroundColor: colors.cardBackground, borderColor: colors.border }]} 
               onPress={handleGoogleLogin}
               disabled={loading}
               activeOpacity={0.8}
@@ -206,7 +212,7 @@ export default function Login() {
             {/* Form */}
             <View>
               <TextInput
-                style={[styles.input, { backgroundColor: isDark ? colors.background : '#F5F5F5', color: colors.textMain }]}
+                style={[styles.input, { backgroundColor: colors.fill, color: colors.textMain }]}
                 placeholder="E-mail"
                 placeholderTextColor={colors.textSecondary}
                 value={email}
@@ -217,7 +223,7 @@ export default function Login() {
 
               <View style={styles.passwordContainer}>
                 <TextInput
-                  style={[styles.input, { paddingRight: 50, backgroundColor: isDark ? colors.background : '#F5F5F5', color: colors.textMain }]}
+                  style={[styles.input, { paddingRight: 50, backgroundColor: colors.fill, color: colors.textMain }]}
                   placeholder="Senha"
                   placeholderTextColor={colors.textSecondary}
                   value={password}
@@ -265,6 +271,7 @@ export default function Login() {
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
+    </AuthShell>
   );
 }
 
@@ -276,8 +283,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 24,
-    paddingTop: 20,
+    paddingTop: 56,
     paddingBottom: 40,
+    justifyContent: 'center',
   },
   illustrationContainer: {
     alignItems: 'center',
@@ -285,20 +293,19 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   content: {
-    flex: 1,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: 32,
+    fontFamily: 'DMSans_700Bold',
+    letterSpacing: -0.6,
     color: COLORS.textMain,
-    marginBottom: 24,
-    textAlign: 'center',
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: 14,
     color: COLORS.textSecondary,
-    marginBottom: 32,
-    lineHeight: 20,
+    marginBottom: 8,
+    lineHeight: 21,
+    fontSize: 15,
   },
   errorContainer: {
     backgroundColor: 'rgba(220, 38, 38, 0.1)',
@@ -316,9 +323,10 @@ const styles = StyleSheet.create({
   },
   input: {
     backgroundColor: '#F5F5F5',
-    borderRadius: 30,
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    marginBottom: 10,
     fontSize: 16,
     color: '#000',
   },
@@ -332,8 +340,8 @@ const styles = StyleSheet.create({
   },
   loginButton: {
     backgroundColor: COLORS.primary,
-    borderRadius: 30,
-    paddingVertical: 18,
+    borderRadius: 12,
+    paddingVertical: 16,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 8,
@@ -359,10 +367,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#FFF',
     paddingVertical: 14,
-    borderRadius: 30,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E0E0E0',
-    marginTop: 40,
+    marginTop: 28,
   },
   googleButtonOutlineText: {
     fontSize: 16,

@@ -5,27 +5,25 @@ import { useTheme } from '../../src/theme/ThemeContext';
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 18,
-    padding: 14,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
+    borderRadius: 16,
+    padding: 16,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
   inputContainer: {
     marginBottom: 16,
   },
   inputLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.04,
-    marginBottom: 8,
+    fontSize: 13,
+    fontFamily: 'DMSans_600SemiBold',
+    marginBottom: 6,
   },
   inputField: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderRadius: 12,
   },
   inputIcon: {
@@ -34,9 +32,9 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: 13,
     paddingHorizontal: 14,
-    fontSize: 14,
+    fontSize: 16,
   },
 });
 
@@ -49,7 +47,7 @@ export const Card = ({
 }) => {
   const { colors } = useTheme();
   return (
-  <View style={[styles.card, { backgroundColor: colors.surface, shadowColor: colors.black }, style]}>
+  <View style={[styles.card, { backgroundColor: colors.cardBackground, shadowColor: colors.black }, style]}>
     {children}
   </View>
 )};
@@ -76,11 +74,11 @@ export const TextInputField = ({
   return (
   <View style={[styles.inputContainer, style]}>
     {label && <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>{label}</Text>}
-    <View style={[styles.inputField, { backgroundColor: isDark ? colors.background : '#F9F9FC', borderColor: colors.border }]}>
+    <View style={[styles.inputField, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
       {icon && (
         <MaterialIcons
           name={icon as any}
-          size={16}
+          size={18}
           color={colors.textSecondary}
           style={styles.inputIcon}
         />
