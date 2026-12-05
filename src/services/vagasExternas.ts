@@ -10,13 +10,12 @@ export interface VagaExterna {
   link: string;
   fonte: string;
   descricao: string;
-  topicos?: Topico[];    // Seções da vaga (requisitos, responsabilidades…) tiradas das listas do anúncio
+  tecnologias?: string[]; // Linguagens e ferramentas citadas no anúncio (ex.: React, Python, AWS)
+  destaques?: string[];   // Pontos curtos em português (ex.: "3+ anos de experiência", "Inglês fluente")
   tempoPostagem: string; // Ficará como "há X horas"
   tags: string[];        // Em português: modalidade (Remoto/Híbrido/Presencial), contrato (CLT/PJ/Tempo integral...) e nível
   dataOriginal: Date;
 }
-
-export interface Topico { titulo: string; itens: string[] }
 
 // Lista de termos que NÃO são cidades mas aparecem no campo "location" das APIs
 const NAO_SAO_CIDADES = new Set([
@@ -143,59 +142,66 @@ function textoLimpo(html: string): string {
     .trim();
 }
 
-// Resumo curto: o texto que vem antes da primeira lista do anúncio (a apresentação da vaga)
+// Resumo curto: 1 ou 2 frases, de preferência a que fala da vaga (e não da empresa)
+const FRASE_DA_VAGA = /looking for|seeking|hiring|join (our|the) team|this role|the role|you will|you'll|we need|position|wir suchen|suchen wir|als .{0,40}\(m\/w|buscamos|procuramos|estamos contratando/i;
+
 function resumirDescricaoHTML(html: string): string {
   if (!html) return '';
-  const h = decodificar(html);
-  const antesDaLista = h.split(/<ul|<ol/i)[0];
-  let text = textoLimpo(antesDaLista.length > 80 ? antesDaLista : h);
-  if (text.length > 420) {
-    const corte = text.slice(0, 420);
-    const fimFrase = Math.max(corte.lastIndexOf('. '), corte.lastIndexOf('! '));
-    text = fimFrase > 200 ? corte.slice(0, fimFrase + 1) : corte.trim() + '…';
-  }
-  return text;
+  const texto = textoLimpo(decodificar(html));
+  const frases = (texto.match(/[^.!?]+[.!?]+/g) || [texto]).map((f) => f.trim()).filter((f) => f.length > 25);
+  if (!frases.length) return texto.slice(0, 220);
+  const inicio = Math.max(0, frases.findIndex((f) => FRASE_DA_VAGA.test(f)));
+  let resumo = frases[inicio];
+  if (frases[inicio + 1] && resumo.length + frases[inicio + 1].length < 230) resumo += ' ' + frases[inicio + 1];
+  // Tira títulos de seção colados no começo ("THE ROLE", "About the role:", "Job Overview"…)
+  resumo = resumo
+    .replace(/^((about )?(the |this |your )?(role|job|position|opportunity)( overview| description)?|overview|what you.?ll do|die rolle|deine aufgaben)\s*:?\s+(?=[A-Z])/i, '')
+    .replace(/^([A-Z][A-Z'’&]+\s+){1,4}(?=[A-Z][a-z])/, '');
+  return resumo.length > 260 ? resumo.slice(0, 257).trim() + '…' : resumo;
 }
 
-// Classifica o título de uma seção do anúncio (em inglês, alemão, espanhol ou português)
-const SECOES: { titulo: string; re: RegExp }[] = [
-  { titulo: 'Diferenciais', re: /nice to have|bonus|plus|preferred|ideally|would be great|wünschenswert|von vorteil|diferencia|desejáve/i },
-  { titulo: 'Requisitos e qualificações', re: /require|qualif|must|you (have|bring)|what you.?ll (need|bring)|about you|your profile|skills|experience|who you are|looking for|anforderung|profil|mitbringst|requisit|qualifica|perfil|buscamos/i },
-  { titulo: 'Responsabilidades', re: /responsib|what you.?ll do|you will|your role|the role|tasks|day.to.day|duties|aufgaben|deine rolle|responsabilidad|atividades|atribuições|o que você (vai|irá) fazer/i },
+// Tecnologias mais procuradas: o nome que aparece na tela e como achar no texto
+const TECNOLOGIAS: [string, RegExp][] = [
+  ['JavaScript', /\bjavascript\b/i], ['TypeScript', /\btypescript\b/i], ['Python', /\bpython\b/i],
+  ['Java', /\bjava\b(?!\s*script)/i], ['Golang', /\bgolang\b/i], ['Rust', /\brust\b/i], ['C#', /c#/i], ['C++', /c\+\+/i],
+  ['PHP', /\bphp\b/i], ['Ruby', /\bruby\b/i], ['Kotlin', /\bkotlin\b/i], ['Swift', /\bswift\b/i], ['Scala', /\bscala\b/i],
+  ['SQL', /\bsql\b/i], ['PostgreSQL', /\bpostgre(s|sql)\b/i], ['MySQL', /\bmysql\b/i], ['MongoDB', /\bmongo(db)?\b/i],
+  ['React', /\breact(\.js|js)?\b(?!\s*native)/i], ['React Native', /\breact native\b/i], ['Next.js', /\bnext\.?js\b/i],
+  ['Vue', /\bvue(\.js|js)?\b/i], ['Angular', /\bangular\b/i], ['Node.js', /\bnode(\.js|js)?\b/i], ['Django', /\bdjango\b/i],
+  ['FastAPI', /\bfastapi\b/i], ['Spring', /\bspring( boot)?\b/i], ['.NET', /\.net\b/i], ['Laravel', /\blaravel\b/i],
+  ['Flutter', /\bflutter\b/i], ['AWS', /\baws\b|amazon web services/i], ['Azure', /\bazure\b/i], ['GCP', /\bgcp\b|google cloud/i],
+  ['Docker', /\bdocker\b/i], ['Kubernetes', /\bkubernetes\b|\bk8s\b/i], ['Terraform', /\bterraform\b/i], ['Linux', /\blinux\b/i],
+  ['Kafka', /\bkafka\b/i], ['Spark', /\bspark\b/i], ['Airflow', /\bairflow\b/i], ['dbt', /\bdbt\b/], ['Snowflake', /\bsnowflake\b/i],
+  ['Databricks', /\bdatabricks\b/i], ['Power BI', /\bpower ?bi\b/i], ['Tableau', /\btableau\b/i], ['Excel', /\bexcel\b/i],
+  ['Machine Learning', /machine learning|\bml\b/i], ['IA generativa', /\bllms?\b|generative ai|genai/i], ['PyTorch', /\bpytorch\b/i],
+  ['TensorFlow', /\btensorflow\b/i], ['GraphQL', /\bgraphql\b/i], ['Figma', /\bfigma\b/i], ['Salesforce', /\bsalesforce\b/i],
+  ['HubSpot', /\bhubspot\b/i], ['SAP', /\bsap\b/], ['Git', /\bgit(hub|lab)?\b/i],
 ];
 
-function extrairTopicos(html: string): Topico[] {
-  if (!html) return [];
-  const h = decodificar(html);
-  const mapa: Record<string, string[]> = {};
-  // Cada lista é associada ao último título/negrito/linha com ":" que aparece antes dela
-  const re = /<(ul|ol)[^>]*>([\s\S]*?)<\/\1>/gi;
-  let m: RegExpExecArray | null;
-  let ultimoFim = 0;
-  while ((m = re.exec(h))) {
-    const antes = h.slice(Math.max(ultimoFim, m.index - 400), m.index);
-    ultimoFim = m.index + m[0].length;
-    const blocos = antes.split(/<\/?(?:h\d|strong|b|p|div|br)[^>]*>/i).map(textoLimpo).filter(Boolean);
-    const cabecalho = blocos[blocos.length - 1] || '';
-    const secao = SECOES.find((sc) => sc.re.test(cabecalho));
-    if (!secao) continue;
-    const itens = (m[2].match(/<li[^>]*>([\s\S]*?)<\/li>/gi) || [])
-      .map(textoLimpo)
-      .filter((t) => t.length > 3)
-      .map((t) => (t.length > 180 ? t.slice(0, 177).trim() + '…' : t));
-    if (!itens.length) continue;
-    mapa[secao.titulo] = [...(mapa[secao.titulo] || []), ...itens].slice(0, 6);
-  }
-  return ['Responsabilidades', 'Requisitos e qualificações', 'Diferenciais']
-    .filter((t) => mapa[t]?.length)
-    .map((t) => ({ titulo: t, itens: mapa[t] }));
+function extrairPontos(html: string): { tecnologias: string[]; destaques: string[] } {
+  const t = textoLimpo(decodificar(html || ''));
+  const tecnologias = TECNOLOGIAS
+    .map(([nome, re]) => ({ nome, pos: t.search(re) }))
+    .filter((x) => x.pos >= 0)
+    .sort((a, b) => a.pos - b.pos)
+    .slice(0, 8)
+    .map((x) => x.nome);
+
+  const destaques: string[] = [];
+  const anos = t.match(/(\d{1,2})\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:years?|yrs|jahre|anos|años)/i);
+  if (anos && Number(anos[1]) > 0 && Number(anos[1]) <= 15) destaques.push(`${anos[1]}+ anos de experiência`);
+  if (/(fluent|excellent|strong|native|business|professional|proficien\w*|advanced)[^.]{0,25}english|english[^.]{0,25}(fluen|c1|c2|b2|required|proficien)|englischkenntnisse|inglês (fluente|avançado)/i.test(t)) destaques.push('Inglês fluente');
+  if (/(fluent|native|excellent|strong)[^.]{0,20}german|german[^.]{0,20}(fluen|c1|b2|required)|deutschkenntnisse|deutsch (fließend|verhandlungssicher)|sehr gute deutsch/i.test(t)) destaques.push('Alemão fluente');
+  if (/visa sponsorship|sponsor(ship)? (a |your )?visa|relocation (support|package|assistance)/i.test(t)) destaques.push('Ajuda com visto ou mudança');
+  if (/(salary|compensation|pay)[^.]{0,20}[$€£]\s?\d|[$€£]\s?\d{2,3}[,.]?\d{0,3}\s?(k|000)/i.test(t)) destaques.push('Salário informado no anúncio');
+  return { tecnologias, destaques };
 }
 // ==========================================
 
 // ──────────────────────────────────────────────────────────────────────────
 // CACHE (AGORA COM ASYNCSTORAGE)
 // ──────────────────────────────────────────────────────────────────────────
-const CACHE_KEY = 'wc_vagas_externas_v5';
+const CACHE_KEY = 'wc_vagas_externas_v6';
 const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
 
 interface CacheEntry {
@@ -283,7 +289,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
           link: item.html_url,
           fonte: 'GitHub BR',
           descricao: resumirDescricaoHTML(item.body || ''),
-          topicos: extrairTopicos(item.body || ''),
+          ...extrairPontos(item.body || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
           tags,
           dataOriginal,
@@ -313,7 +319,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
           link: item.url,
           fonte: 'Remotive',
           descricao: resumirDescricaoHTML(item.description || ''),
-          topicos: extrairTopicos(item.description || ''),
+          ...extrairPontos(item.description || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
           tags: tags.slice(0, 4),
           dataOriginal
@@ -343,7 +349,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
           link: item.url,
           fonte: 'RemoteOK',
           descricao: resumirDescricaoHTML(item.description || ''),
-          topicos: extrairTopicos(item.description || ''),
+          ...extrairPontos(item.description || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
           tags: tags.slice(0, 4),
           dataOriginal
@@ -372,7 +378,7 @@ export const buscarVagasExternas = async (termo: string = ''): Promise<VagaExter
           link: item.url,
           fonte: 'Arbeitnow',
           descricao: resumirDescricaoHTML(item.description || ''),
-          topicos: extrairTopicos(item.description || ''),
+          ...extrairPontos(item.description || ''),
           tempoPostagem: calcularTempoRelativo(dataOriginal),
           tags,
           dataOriginal

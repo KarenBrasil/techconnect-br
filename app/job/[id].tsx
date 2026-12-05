@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { doc, getDoc } from 'firebase/firestore';
 import { db, auth } from '../../src/services/firebaseConfig';
-import { buscarVagasComCache, Topico } from '../../src/services/vagasExternas';
+import { buscarVagasComCache } from '../../src/services/vagasExternas';
 import { traduzirParaPortugues } from '../../src/services/traducao';
 import { VagaInterna, vagaAberta, linkDeContato } from '../../src/services/vagasInternas';
 import { salvarFavorito, removerFavorito, buscarFavoritos } from '../../src/services/favoritos';
@@ -26,7 +26,7 @@ type Detalhe = {
   requisitos: string[];
   linguagens: string[];
   beneficios: string[];
-  topicos: Topico[];
+  destaques: string[];
   tags: string[];
   aberta: boolean;
   exclusiva: boolean;
@@ -57,23 +57,13 @@ export default function JobDetails() {
     if (vaga && userId) verificarFavorito();
   }, [vaga, userId]);
 
-  // Vagas do mundo: traduz a descrição e os tópicos para português ao abrir
+  // Vagas do mundo: traduz o pequeno resumo para português ao abrir
   useEffect(() => {
-    if (!vaga || vaga.exclusiva) return;
-    const textos = [vaga.descricao, ...vaga.topicos.flatMap((t) => t.itens)].filter((t) => t !== undefined);
-    if (!textos.some(Boolean)) return;
+    if (!vaga || vaga.exclusiva || !vaga.descricao) return;
     let ativo = true;
     setTraduzindo(true);
-    traduzirParaPortugues(vaga.id, textos.map((t) => t || ''))
-      .then((trad) => {
-        if (!ativo || trad === textos) return;
-        let i = 1;
-        setVaga((v) => v && {
-          ...v,
-          descricao: trad[0] || v.descricao,
-          topicos: v.topicos.map((t) => ({ ...t, itens: t.itens.map((orig) => trad[i++] || orig) })),
-        });
-      })
+    traduzirParaPortugues(`${vaga.id}_${vaga.descricao.length}`, [vaga.descricao])
+      .then(([t]) => ativo && t && setVaga((v) => v && { ...v, descricao: t }))
       .finally(() => ativo && setTraduzindo(false));
     return () => { ativo = false; };
   }, [vaga?.id]);
@@ -100,11 +90,11 @@ export default function JobDetails() {
               { icone: 'location-outline', rotulo: 'Local', valor: v.local },
               { icone: 'time-outline', rotulo: 'Publicada', valor: v.tempoPostagem },
             ],
-            topicos: v.topicos || [],
+            destaques: [...v.tags, ...(v.destaques || [])],
             requisitos: [],
-            linguagens: [],
+            linguagens: v.tecnologias || [],
             beneficios: [],
-            tags: v.tags,
+            tags: [],
             aberta: true,
             exclusiva: false,
             fonte: v.fonte,
@@ -133,7 +123,7 @@ export default function JobDetails() {
             requisitos: d.requisitos || [],
             linguagens: d.linguagens || [],
             beneficios: d.beneficios || [],
-            topicos: [],
+            destaques: [],
             tags: [],
             aberta: vagaAberta(d),
             exclusiva: true,
@@ -215,7 +205,7 @@ export default function JobDetails() {
           {vaga.exclusiva ? `Vaga exclusiva${vaga.anunciante ? ` · ${vaga.anunciante}` : ''}` : 'Vaga do mundo'}
         </Text>
         <Text style={[styles.h1, { color: colors.textPrimary }]}>{vaga.titulo}</Text>
-        <Text style={[styles.company, { color: colors.textSecondary }]}>{vaga.empresa || 'Empresa confidencial'}</Text>
+        {vaga.exclusiva && <Text style={[styles.company, { color: colors.textSecondary }]}>{vaga.empresa || 'Empresa confidencial'}</Text>}
 
         {vaga.tags.length > 0 && (
           <View style={styles.tags}>
@@ -243,9 +233,9 @@ export default function JobDetails() {
           </Bloco>
         )}
 
-        {vaga.topicos.map((t) => <Lista key={t.titulo} titulo={t.titulo} itens={t.itens} />)}
+        {vaga.destaques.length > 0 && <Etiquetas titulo="Destaques" itens={vaga.destaques} />}
+        {vaga.linguagens.length > 0 && <Etiquetas titulo="Tecnologias" itens={vaga.linguagens} />}
         {vaga.requisitos.length > 0 && <Lista titulo="Requisitos" itens={vaga.requisitos} />}
-        {vaga.linguagens.length > 0 && <Lista titulo="Tecnologias" itens={vaga.linguagens} />}
         {vaga.beneficios.length > 0 && <Lista titulo="Benefícios" itens={vaga.beneficios} />}
 
         {traduzindo && (
@@ -273,6 +263,21 @@ function Bloco({ titulo, children }: { titulo: string; children: ReactNode }) {
   );
 }
 
+function Etiquetas({ titulo, itens }: { titulo: string; itens: string[] }) {
+  const { colors } = useTheme();
+  return (
+    <Bloco titulo={titulo}>
+      <View style={styles.tags}>
+        {itens.map((t) => (
+          <View key={t} style={[styles.chip, { backgroundColor: colors.cardBackground }]}>
+            <Text style={[styles.chipText, { color: colors.textPrimary }]}>{t}</Text>
+          </View>
+        ))}
+      </View>
+    </Bloco>
+  );
+}
+
 function Lista({ titulo, itens }: { titulo: string; itens: string[] }) {
   const { colors } = useTheme();
   return (
@@ -288,6 +293,8 @@ function Lista({ titulo, itens }: { titulo: string; itens: string[] }) {
 }
 
 const styles = StyleSheet.create({
+  chip: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 },
+  chipText: { fontSize: 14, fontFamily: 'DMSans_500Medium' },
   traduzindo: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 20 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
   topBar: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 8, paddingHorizontal: 12 },

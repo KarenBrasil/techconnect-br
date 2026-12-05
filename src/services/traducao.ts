@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Tenta o Google Tradutor gratuito (um pedido para tudo); se falhar, usa o MyMemory (um pedido por trecho).
 // Se os dois falharem, devolve o texto original. As traduções ficam guardadas no aparelho.
 
-const PREFIXO = '@trad_v1_';
+const PREFIXO = '@trad_v2_';
 
 async function viaGoogle(textos: string[]): Promise<string[] | null> {
   const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=pt&dt=t', {

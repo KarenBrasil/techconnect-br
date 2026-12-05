@@ -243,7 +243,7 @@ export default function SearchScreen() {
             <View style={styles.itemTop}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.itemTitle, { color: colors.textPrimary }]} numberOfLines={2}>{v.titulo}</Text>
-                <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>{v.empresa || 'Empresa confidencial'}</Text>
+                {v.exclusiva && <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>{v.empresa || 'Empresa confidencial'}</Text>}
                 <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>{v.detalhe}</Text>
               </View>
               <Pressable onPress={() => alternarFavorito(v)} disabled={salvandoFav === v.id} hitSlop={10} accessibilityLabel="Salvar nos favoritos">

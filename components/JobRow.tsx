@@ -13,7 +13,7 @@ type Props = {
 // Linha de vaga no estilo de lista da Apple: inicial da empresa, título, empresa e detalhe, seta à direita.
 export function JobRow({ titulo, empresa, detalhe, exclusiva, onPress }: Props) {
   const { colors } = useTheme();
-  const inicial = (empresa || titulo || '?').trim().charAt(0).toUpperCase();
+  const inicial = ((exclusiva && empresa) || titulo || '?').trim().charAt(0).toUpperCase();
 
   return (
     <Pressable
@@ -33,7 +33,7 @@ export function JobRow({ titulo, empresa, detalhe, exclusiva, onPress }: Props) 
           {titulo}
         </Text>
         <Text style={[styles.meta, { color: colors.textSecondary }]} numberOfLines={1}>
-          {[empresa || 'Empresa confidencial', detalhe].filter(Boolean).join(' · ')}
+          {[exclusiva ? empresa || 'Empresa confidencial' : null, detalhe].filter(Boolean).join(' · ')}
         </Text>
       </View>
       <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />

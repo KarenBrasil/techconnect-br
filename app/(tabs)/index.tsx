@@ -169,7 +169,6 @@ export default function Home() {
               <View key={v.id} style={itemGrade}>
                 <JobRow
                   titulo={v.titulo}
-                  empresa={v.empresa}
                   detalhe={v.detalhe}
                   onPress={() => router.push(`/job/${v.id}?fonte=${v.fonte || ''}`)}
                 />

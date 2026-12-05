@@ -60,17 +60,17 @@ export default function Favorites() {
         </View>
         <View style={styles.cardInfo}>
           <Text style={[styles.cardTitulo, { color: colors.textPrimary }]} numberOfLines={1}>{item.titulo}</Text>
-          <Text style={[styles.cardEmpresa, { color: colors.textSecondary }]}>{item.empresa}</Text>
+          {item.fonte === 'TechConnect' && !!item.empresa && <Text style={[styles.cardEmpresa, { color: colors.textSecondary }]}>{item.empresa}</Text>}
         </View>
         <TouchableOpacity onPress={() => handleRemover(item.id!)}>
           <FontAwesome name="heart" size={20} color="#DC2626" />
         </TouchableOpacity>
       </View>
       <View style={[styles.cardFooter, { borderTopColor: colors.border }]}>
-        <Text style={[styles.cardFonte, { color: colors.textSecondary }]}>📌 {item.fonte}</Text>
+        <Text style={[styles.cardFonte, { color: colors.textSecondary }]}>{item.fonte === 'TechConnect' ? 'Vaga exclusiva' : 'Vaga do mundo'}</Text>
         {item.link ? (
           <TouchableOpacity onPress={() => handleAbrir(item.link)}>
-            <Text style={[styles.cardExterno, { color: colors.primary }]}>Abrir Vaga →</Text>
+            <Text style={[styles.cardExterno, { color: colors.primary }]}>Candidatar agora →</Text>
           </TouchableOpacity>
         ) : null}
       </View>
