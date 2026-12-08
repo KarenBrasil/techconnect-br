@@ -35,7 +35,7 @@ export default function Index() {
             Sua próxima vaga em tecnologia começa aqui.
           </Text>
           <Text style={[styles.subtitle, isDesktop && styles.leftAligned, { color: colors.textSecondary }]}>
-            Vagas do Brasil e do mundo, reunidas em um só app, mais vagas exclusivas de recrutadores e empresas.
+            Vagas do Brasil e do mundo, reunidas em um só app.
           </Text>
 
           <View style={styles.actions}>
